@@ -42,7 +42,6 @@ Image.MAX_IMAGE_PIXELS = None
 
 DEFAULT_OUT_DIR  = Path(__file__).parent / 'tiles_png'
 DEFAULT_GRID     = Path(__file__).parent / 'grid.json'
-OVERLAP_SRC      = 2   # source-px overlap on each edge (anti-seam LANCZOS fix)
 
 
 def load_grid(grid_path):
@@ -93,9 +92,10 @@ def gen_view(norm_img, view_name, view_cfg, tile_out, max_correction, out_dir,
     lat_stretch = view_cfg['lat_stretch']
 
     src_w, src_h = norm_img.size
-    tile_src_w   = src_w // cols
-    tile_src_h   = src_h // rows
-    scale_x      = tile_out / tile_src_w
+    # Keep the fraction: 8192/72 = 113.78 px. Rounding it down makes every
+    # tile drift further away from its real lon/lat.
+    tile_src_w   = src_w / cols
+    tile_src_h   = src_h / rows
 
     tile_out_dir = Path(out_dir) / view_name
     tile_out_dir.mkdir(parents=True, exist_ok=True)
@@ -113,7 +113,7 @@ def gen_view(norm_img, view_name, view_cfg, tile_out, max_correction, out_dir,
     skip_info    = (f", skipping {len(skip_rows)} polar rows ({skipped} tiles)"
                     if skip_rows else "")
     print(f"  [{view_name}] {cols}×{rows} = {total} tiles  "
-          f"(source {tile_src_w}×{tile_src_h}px → {tile_out}×H px"
+          f"(source {tile_src_w:.2f}×{tile_src_h:.2f}px → {tile_out}×H px"
           + (" lat-stretched" if lat_stretch else f", H={tile_out}") +
           f")  [{view_cfg['desc']}]{skip_info}")
     if skip_rows:
@@ -129,27 +129,15 @@ def gen_view(norm_img, view_name, view_cfg, tile_out, max_correction, out_dir,
 
         correction = lat_correction(row, rows, max_correction) if lat_stretch else 1.0
         out_h      = round(tile_out * correction)
-        scale_y    = out_h / tile_src_h
 
         for col in range(cols):
             x0 = col * tile_src_w
             y0 = row * tile_src_h
 
-            # Padded crop to avoid LANCZOS seam artifacts at tile edges
-            cx0 = max(0,     x0 - OVERLAP_SRC)
-            cy0 = max(0,     y0 - OVERLAP_SRC)
-            cx1 = min(src_w, x0 + tile_src_w + OVERLAP_SRC)
-            cy1 = min(src_h, y0 + tile_src_h + OVERLAP_SRC)
-
-            tile = norm_img.crop((cx0, cy0, cx1, cy1))
-
-            pad_w = round((cx1 - cx0) * scale_x)
-            pad_h = round((cy1 - cy0) * scale_y)
-            tile  = tile.resize((pad_w, pad_h), Image.LANCZOS)
-
-            left = round((x0 - cx0) * scale_x)
-            top  = round((y0 - cy0) * scale_y)
-            tile = tile.crop((left, top, left + tile_out, top + out_h))
+            # box= takes fractional coordinates, and LANCZOS still samples the
+            # pixels around the box, so adjacent tiles join without seams
+            tile = norm_img.resize((tile_out, out_h), Image.LANCZOS,
+                                   box=(x0, y0, x0 + tile_src_w, y0 + tile_src_h))
 
             tile.save(tile_out_dir / f"{row}_{col}.png", 'PNG', optimize=True)
 
