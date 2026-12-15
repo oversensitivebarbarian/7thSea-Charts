@@ -321,10 +321,17 @@ renderer.setClearColor(0x000000, 1);
 const scene  = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(45, 1, 0.01, 50);
 
-// Camera distances for two zoom levels (sphere radius = 1.0)
-const ZOOM_DIST = [3.4, 1.15];
-let zoomIdx = 0;
-camera.position.z = ZOOM_DIST[0];
+// Zoom levels: tile set and camera distance (sphere radius = 1.0).
+// Each step brings the camera ~2.5× closer to the surface.
+const ZOOM_LEVELS = [
+  { name: '1',   view: 'far',  dist: 3.4  },
+  { name: '1.2', view: 'far',  dist: 1.95 },
+  { name: '1.3', view: 'near', dist: 1.38 },
+  { name: '2',   view: 'near', dist: 1.15 },
+];
+const START_ZOOM = 1;   // index in ZOOM_LEVELS shown when the page opens
+let zoomIdx = START_ZOOM;
+camera.position.z = ZOOM_LEVELS[START_ZOOM].dist;
 
 // Full ambient lighting — textures visible without shadows
 scene.add(new THREE.AmbientLight(0xffffff, 1.0));
@@ -772,23 +779,34 @@ const VIEWS = {
 //   id    — subdirectory name under tiles/  (e.g. "avalon" → tiles/avalon/near/)
 //           If a tile is missing, falls back to tiles/near/ automatically.
 //   label — display name in the UI
+//   tiles — true if tiles/<id>/ exists; false = use the default tiles/near/
+//           and tiles/far/ straight away, without asking the server first
 //
 // To add a new language: append an entry to LANGUAGES. That's it.
+// After adding its first translated tile, set tiles: true.
 // ═══════════════════════════════════════════════════════════════════════
 const LANGUAGES = [
-  { id: 'avalon',   label: 'Avalon'   },
-  { id: 'sarmatia', label: 'Sarmatia' },
+  { id: 'avalon',   label: 'Avalon',   tiles: false },
+  { id: 'sarmatia', label: 'Sarmatia', tiles: false },
 ];
 
 let activeLang = LANGUAGES[0];   // currently selected language (default: first in list)
+
+// Point VIEWS at the tiles of a language. Returns false if nothing changed.
+function setTileDirs(lang) {
+  const base = lang.tiles ? `tiles/${lang.id}` : 'tiles';
+  if (VIEWS.far.dir === `${base}/far`) return false;
+  VIEWS.near.dir = `${base}/near`;
+  VIEWS.far.dir  = `${base}/far`;
+  return true;
+}
 
 // Apply a language: update VIEWS dirs, flush caches, reload current view.
 function setLang(lang) {
   if (lang.id === activeLang.id) return;
   activeLang = lang;
 
-  VIEWS.near.dir = `tiles/${lang.id}/near`;
-  VIEWS.far.dir  = `tiles/${lang.id}/far`;
+  const tilesChanged = setTileDirs(lang);
 
   console.log(`[lang] "${lang.label}"  near→${VIEWS.near.dir}  far→${VIEWS.far.dir}`);
 
@@ -802,20 +820,22 @@ function setLang(lang) {
     legendEl.src = langSrc;
   }
 
-  // Flush FAR cache so it reloads from the new dir
-  delete groupCache['far'];
+  if (tilesChanged) {
+    // Flush FAR cache so it reloads from the new dir
+    delete groupCache['far'];
 
-  // Rebuild nearManager so it snapshots the new dir
-  if (nearManager) {
-    nearManager.reset();
-    globeGroup.remove(nearManager.group);
-    nearManager = null;
+    // Rebuild nearManager so it snapshots the new dir
+    if (nearManager) {
+      nearManager.reset();
+      globeGroup.remove(nearManager.group);
+      nearManager = null;
+    }
+
+    // Force reload of the active view
+    const prev = activeName;
+    activeName = null;
+    setView(prev);
   }
-
-  // Force reload of the active view
-  const prev = activeName;
-  activeName = null;
-  setView(prev);
 
   // Update UI
   langUpdateUI();
@@ -951,7 +971,13 @@ const maxAniso   = renderer.capabilities.getMaxAnisotropy();
 // If fallbackSrc is provided and src fails to load, tries fallbackSrc first
 // before falling back to the canvas fallbackFn. Used for language tiles:
 // if tiles/avalon/near/X.webp is missing, loads tiles/near/X.webp instead.
+const missingSrc = new Set();   // URLs that already failed — skip them next time
+
 function loadTexture(src, fallbackFn, onDone, fallbackSrc) {
+  if (fallbackSrc && missingSrc.has(src)) {
+    loadTexture(fallbackSrc, fallbackFn, onDone);
+    return;
+  }
   const img = new Image();
   img.onload = () => {
     const tex = new THREE.Texture(img);
@@ -965,6 +991,7 @@ function loadTexture(src, fallbackFn, onDone, fallbackSrc) {
   };
   img.onerror = () => {
     if (fallbackSrc && fallbackSrc !== src) {
+      missingSrc.add(src);
       // Try the default-language tile before giving up
       loadTexture(fallbackSrc, fallbackFn, onDone);
     } else {
@@ -1154,6 +1181,7 @@ function loadView(name, isCancelled, onDone) {
         if (geo.index && geo.index.count > 0) {
           const mat = new THREE.MeshBasicMaterial({
             map: tex, side: THREE.FrontSide,
+            depthWrite: false,   // NEAR tiles are drawn over this view
             polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1,
           });
           const mesh = new THREE.Mesh(geo, mat);
@@ -1186,7 +1214,8 @@ let nearManager = null;
 
 function buildNearManager() {
   const CONCURRENCY = 6;    // max parallel HTTP requests
-  const BUFFER_DEG  = 5.0;  // extra degrees loaded around visible cap (prefetch ring)
+  const LOAD_DEG    = 1;    // extra degrees loaded around the screen (prefetch ring)
+  const KEEP_DEG    = 5;    // extra degrees kept in memory, so small moves do not reload
 
   // Snapshot cfg after applyGridJson has run
   const cols = VIEWS.near.cols;   // 288
@@ -1204,21 +1233,22 @@ function buildNearManager() {
   let lastUpdateT = 0;
   const UPDATE_MS = 150;
 
-  // Pre-compute tile centre lat/lon (degrees) for fast distance test
-  const tileLat = new Float32Array(rows);   // centre lat of each row
-  const tileLon = new Float32Array(cols);   // centre lon of each col
-  for (let r = 0; r < rows; r++)
-    tileLat[r] = 90 - (r + 0.5) * (180 / rows);
-  for (let c = 0; c < cols; c++)
-    tileLon[c] = -180 + (c + 0.5) * (360 / cols);
-
-  // Angular radius of the visible cap at NEAR zoom distance
-  // acos(1/dist) gives the half-angle of the visible hemisphere
-  const NEAR_DIST = 1.15;   // must match ZOOM_DIST[1]
-  // Angular radius of visible cap: acos(1/dist). FOV does NOT add to this —
-  // the horizon is the hard limit regardless of field of view.
-  const VIS_DEG = Math.acos(1 / NEAR_DIST) * 180 / Math.PI;  // ~29.6°
-  const LOAD_RADIUS_DEG = VIS_DEG + BUFFER_DEG;  // ~33.6°
+  // Tiles as bounding spheres on the unit globe (same axes as buildTileGeo)
+  const tiles = [];
+  for (let r = 0; r < rows; r++) {
+    const theta = (r + 0.5) * Math.PI / rows;
+    // Skip tiles hidden under polar caps
+    if (Math.abs(90 - THREE.MathUtils.radToDeg(theta)) >= LAT_CAP_DEG) continue;
+    for (let c = 0; c < cols; c++) {
+      const phi = Math.PI - (c + 0.5) * 2 * Math.PI / cols;
+      tiles.push({
+        row: r, col: c, key: tileKey(r, c),
+        centre: new THREE.Vector3(Math.sin(theta) * Math.cos(phi), Math.cos(theta), Math.sin(theta) * Math.sin(phi)),
+      });
+    }
+  }
+  // Angular radius of a tile (half of its diagonal at the equator)
+  const TILE_RAD = Math.hypot(Math.PI / cols, Math.PI / rows / 2);
 
   function tileKey(r, c) { return `${r}_${c}`; }
 
@@ -1228,30 +1258,34 @@ function buildNearManager() {
     return geos[key];
   }
 
-  // Globe centre lat/lon from globeGroup rotation
-  // rotation.x = -lat_rad,  rotation.y = -lon_rad (negated due to flipped phi)
-  // Initial rotation.y = PI/2 corresponds to lon=0°, so subtract that offset.
-  function centreLatLon() {
-    // rotation.x positive → globe tilts north → southern hemisphere faces camera
-    // so visible lat = +rotation.x (not negated), matching tile row ordering
-    const lat = THREE.MathUtils.radToDeg(globeGroup.rotation.x);
-    const lon = -THREE.MathUtils.radToDeg(globeGroup.rotation.y + Math.PI / 2);
-    return { lat, lon };
+  // Tiles on screen when the camera is at the given distance, plus a margin.
+  // Returns Map: key → { row, col, dot } (dot: 1 = centre of the screen).
+  const probe   = new THREE.PerspectiveCamera();
+  const frustum = new THREE.Frustum();
+  const matrix  = new THREE.Matrix4();
+  const sphere  = new THREE.Sphere();
+  function tilesInView(dist, marginDeg) {
+    const radius  = TILE_RAD + THREE.MathUtils.degToRad(marginDeg);
+    const horizon = Math.cos(Math.acos(1 / dist) + radius);
+    probe.copy(camera, false);
+    probe.position.z = dist;
+    probe.updateMatrixWorld();
+    frustum.setFromProjectionMatrix(matrix.multiplyMatrices(probe.projectionMatrix, probe.matrixWorldInverse));
+    globeGroup.updateMatrixWorld();
+    sphere.radius = radius;
+
+    const found = new Map();
+    for (const { row, col, key, centre } of tiles) {
+      sphere.center.copy(centre).applyMatrix4(globeGroup.matrixWorld);
+      const dot = sphere.center.z;   // camera looks along the Z axis
+      if (dot > horizon && frustum.intersectsSphere(sphere)) found.set(key, { row, col, dot });
+    }
+    return found;
   }
 
-  // Great-circle angular distance between two points (degrees)
-  function gcDist(lat1, lon1, lat2, lon2) {
-    const toRad = Math.PI / 180;
-    const φ1 = lat1 * toRad, φ2 = lat2 * toRad;
-    const Δλ = (lon2 - lon1) * toRad;
-    const sinφ = Math.sin(φ1) * Math.sin(φ2);
-    const cosφ = Math.cos(φ1) * Math.cos(φ2) * Math.cos(Δλ);
-    return Math.acos(Math.max(-1, Math.min(1, sinφ + cosφ))) / toRad;
-  }
-
-  function evict(wantedSet) {
+  function evict(keep) {
     for (const key of Object.keys(meshes)) {
-      if (!wantedSet.has(key)) {
+      if (!keep.has(key)) {
         group.remove(meshes[key]);
         meshes[key].material.dispose();
         textures[key].dispose();
@@ -1284,6 +1318,7 @@ function buildNearManager() {
               polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1,
             });
             const mesh = new THREE.Mesh(geo, mat);
+            mesh.renderOrder = 0.5;   // over FAR (0), under polar caps (1)
             mesh.userData.tileFile = src;
             textures[key] = tex;
             meshes[key]   = mesh;
@@ -1304,36 +1339,14 @@ function buildNearManager() {
     if (now - lastUpdateT < UPDATE_MS) { pump(); return; }
     lastUpdateT = now;
 
-    const { lat: cLat, lon: cLon } = centreLatLon();
-    const visRadius  = LOAD_RADIUS_DEG;
-    const buffRadius = visRadius;  // buffer already included in LOAD_RADIUS_DEG
+    // Load for the zoom level we are heading to; while the camera is still
+    // further away, keep what is on screen now.
+    const wanted = tilesInView(targetDist, LOAD_DEG);
+    evict(tilesInView(Math.max(targetDist, camera.position.z), KEEP_DEG));
 
-    // Find all tiles within angular radius — build wanted set
-    const wanted  = new Set();
-    const visible = [];   // tiles closest to centre (load first)
-
-    for (let r = 0; r < rows; r++) {
-      const latR = tileLat[r];
-      // Quick lat pre-filter: skip rows clearly out of range
-      if (Math.abs(latR - cLat) > visRadius + 5) continue;
-
-      for (let c = 0; c < cols; c++) {
-        // Skip tiles hidden under polar caps
-        if (Math.abs(latR) >= LAT_CAP_DEG) continue;
-        const dist = gcDist(cLat, cLon, latR, tileLon[c]);
-        if (dist <= visRadius) {
-          const key = tileKey(r, c);
-          wanted.add(key);
-          if (!state[key]) visible.push({ row: r, col: c, dist });
-        }
-      }
-    }
-
-    evict(wanted);
-
-    // Sort by distance from centre — closest tiles load first
-    visible.sort((a, b) => a.dist - b.dist);
-    loadQueue = visible;
+    // Closest to the centre of the screen load first
+    loadQueue = [...wanted].filter(([key]) => !state[key]).map(([, tile]) => tile)
+                           .sort((a, b) => b.dot - a.dot);
     pump();
   }
 
@@ -1359,6 +1372,7 @@ function buildNearManager() {
 let activeGroup = null;
 let activeName  = null;
 let loadSeq     = 0; // sequence — each new load gets a new number
+let farGroup    = null; // FAR tiles — always in the scene, NEAR is drawn over them
 
 // ═══════════════════════════════════════════════════════════════════════
 // LOADER — progress tracking
@@ -1420,14 +1434,29 @@ const loader = (() => {
   };
 })();
 
+// Put FAR tiles in the scene (no-op if the current ones are already there)
+function showFar() {
+  if (farGroup && farGroup === groupCache['far']) return;
+
+  const mySeq = ++loadSeq;
+  const isCancelled = () => mySeq !== loadSeq;
+  loadView('far', isCancelled, (group) => {
+    if (isCancelled()) return;
+    if (farGroup) {   // previous language
+      globeGroup.remove(farGroup);
+      farGroup.children.forEach(m => { m.geometry.dispose(); m.material.map.dispose(); m.material.dispose(); });
+    }
+    farGroup = group;
+    globeGroup.add(group);
+    if (activeName === 'far') activeGroup = group;
+    loader.farReady();
+  });
+}
+
 function setView(name) {
   if (name === activeName) return;
   activeName = name;
-
-  // Remove previous tile group — keep polar caps and starfield
-  const toRemove = globeGroup.children.filter(c => c !== polarGroup && !c.isStarfield);
-  toRemove.forEach(c => globeGroup.remove(c));
-  activeGroup = null;
+  showFar();
 
   if (name === 'near') {
     // Lazy-init nearManager after applyGridJson has set VIEWS.near.cols/rows
@@ -1440,49 +1469,41 @@ function setView(name) {
       nearManager.reset();
       globeGroup.remove(nearManager.group);
     }
-
-    const mySeq = ++loadSeq;
-    const isCancelled = () => mySeq !== loadSeq;
-
-    loadView(name, isCancelled, (group) => {
-      if (isCancelled()) return;
-      const toRemove2 = globeGroup.children.filter(c => c !== polarGroup && !c.isStarfield);
-      toRemove2.forEach(c => globeGroup.remove(c));
-      globeGroup.remove(group);
-      activeGroup = group;
-      globeGroup.add(group);
-      if (name === 'far') loader.farReady();
-    });
+    activeGroup = farGroup;
   }
 }
 
 
 // ═══════════════════════════════════════════════════════════════════════
-// ZOOM — dwa poziomy
+// ZOOM — one level per step, see ZOOM_LEVELS
 // ═══════════════════════════════════════════════════════════════════════
-let targetDist = ZOOM_DIST[0]; // smoothly animated in render loop
+let targetDist = ZOOM_LEVELS[START_ZOOM].dist; // smoothly animated in render loop
 
 function doZoom(delta) {
   const next = zoomIdx + delta;
-  if (next < 0 || next >= ZOOM_DIST.length) return;
+  if (next < 0 || next >= ZOOM_LEVELS.length) return;
   zoomIdx    = next;
-  targetDist = ZOOM_DIST[zoomIdx];
-  const viewName = zoomIdx > 0 ? 'near' : 'far';
-  setView(viewName);
+  targetDist = ZOOM_LEVELS[zoomIdx].dist;
+  setView(ZOOM_LEVELS[zoomIdx].view);
 }
 window.addEventListener('keydown', e => {
   if (e.key === '+' || e.key === '=') doZoom(1);
   if (e.key === '-' || e.key === '_') doZoom(-1);
 });
-// Mouse wheel scroll
+// Mouse wheel scroll — a trackpad sends a burst of events per gesture,
+// the pause keeps it from jumping over the middle levels
+const WHEEL_PAUSE_MS = 250;
+let lastWheelT = -Infinity;
 canvas.addEventListener('wheel', e => {
   e.preventDefault();
+  if (e.deltaY === 0 || e.timeStamp - lastWheelT < WHEEL_PAUSE_MS) return;
+  lastWheelT = e.timeStamp;
   doZoom(e.deltaY < 0 ? 1 : -1);
 }, { passive: false });
-// Double click — zoom in (if far) or out (if close)
+// Double click — one level in, from the closest one back to the starting level
 canvas.addEventListener('dblclick', e => {
   e.preventDefault();
-  doZoom(zoomIdx === 0 ? 1 : -1);
+  doZoom(zoomIdx < ZOOM_LEVELS.length - 1 ? 1 : START_ZOOM - zoomIdx);
 });
 
 
@@ -1699,8 +1720,7 @@ loadPolarCaps();
     const match = LANGUAGES.find(l => l.id === id);
     if (match) {
       activeLang = match;
-      VIEWS.far.dir  = `tiles/${match.id}/far`;
-      VIEWS.near.dir = `tiles/${match.id}/near`;
+      setTileDirs(match);
       langUpdateUI();
       legendBtn.textContent = t('legend_btn');
       if (legendImg) {
@@ -1711,12 +1731,11 @@ loadPolarCaps();
     }
   } else {
     // No URL param — sync dirs to default language
-    VIEWS.far.dir  = `tiles/${activeLang.id}/far`;
-    VIEWS.near.dir = `tiles/${activeLang.id}/near`;
+    setTileDirs(activeLang);
   }
 })();
 
-setView('far');
+setView(ZOOM_LEVELS[zoomIdx].view);
 animate();
 </script>
 </body>
