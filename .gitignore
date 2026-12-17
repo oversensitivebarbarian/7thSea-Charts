@@ -1,1 +1,50 @@
-canvas/
+# The repository holds only what the page needs, the scripts that cut the canvases
+# and their documentation. Everything below stays on disk, out of the commits.
+
+# GIMP canvases: too big, see "GIMP files" in README.md.
+# near_base holds the original tiles, cut_canvas.py needs them
+/canvas/*
+!/canvas/near_base/
+
+# tiles/near: only rows 6-29 and columns 0-71 are in use
+/tiles/near/*
+!/tiles/near/[6-9]_[0-9].webp
+!/tiles/near/[6-9]_[1-6][0-9].webp
+!/tiles/near/[6-9]_7[01].webp
+!/tiles/near/[12][0-9]_[0-9].webp
+!/tiles/near/[12][0-9]_[1-6][0-9].webp
+!/tiles/near/[12][0-9]_7[01].webp
+
+# scripts: only the ones that cut the canvases
+/scripts/*
+!/scripts/common.py
+!/scripts/cut_canvas.py
+!/scripts/cut_far.py
+!/scripts/make_canvas.py
+!/scripts/wonderdraft_map.py
+
+# how the map was made
+/OLD/
+/RESOURCES/
+/Terra.png
+/Wonderdraft/
+/tiles_png/
+/tiles_png_fixed/
+/tiles_png_orig/
+/tiles_wonderdraft/
+/compress_tiles.py
+/gen_polar_tiles.py
+/gen_tiles.py
+
+# no longer used
+/DEV.md
+/README2.md
+/README_old.md
+/dev.html
+/i18n.json
+/legend.png
+/resume.txt
+/sarmatia_legend.png
+
+__pycache__/
+*.pyc

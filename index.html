@@ -139,17 +139,21 @@ canvas#c:active{cursor:grabbing;}
   pointer-events:none;backdrop-filter:blur(6px);white-space:nowrap;
 }
 
-/* ── Information button (bottom right, above zoom badge) ── */
-#info-btn{
-  position:absolute;bottom:48px;right:16px;z-index:9;
+/* ── Round buttons: zoom in, zoom out, information (bottom right, above zoom badge) ── */
+#zoom-in,#zoom-out,#info-btn{
+  position:absolute;right:16px;z-index:9;
   width:34px;height:34px;border-radius:50%;
-  font:italic 700 1.15rem/1 Georgia,serif;
 }
-#info-btn,#info-close{
+#zoom-in{ bottom:132px; }
+#zoom-out{ bottom:90px; }
+#zoom-in,#zoom-out{ font:700 1.3rem/1 Georgia,serif;padding-bottom:5px; }
+#zoom-in:disabled,#zoom-out:disabled{ opacity:.45;cursor:default; }
+#info-btn{ bottom:48px;font:italic 700 1.15rem/1 Georgia,serif; }
+#zoom-in,#zoom-out,#info-btn,#info-close{
   background:var(--panel);border:1px solid var(--border);color:var(--txt);
   cursor:pointer;backdrop-filter:blur(6px);
 }
-#info-btn:hover,#info-close:hover{ border-color:var(--gold-d);color:var(--gold); }
+#zoom-in:enabled:hover,#zoom-out:enabled:hover,#info-btn:hover,#info-close:hover{ border-color:var(--gold-d);color:var(--gold); }
 
 /* ── Information window ── */
 #info{
@@ -363,6 +367,10 @@ canvas#c:active{cursor:grabbing;}
 
   <!-- Debug mode tooltip -->
   <div id="dbg-tooltip"></div>
+
+  <!-- Zoom buttons -->
+  <button id="zoom-in" aria-label="Zoom in">+</button>
+  <button id="zoom-out" aria-label="Zoom out">−</button>
 
   <!-- Information button and window -->
   <button id="info-btn" aria-label="Information" aria-haspopup="dialog">i</button>
@@ -1518,8 +1526,14 @@ function doZoom(delta) {
   if (next < 0 || next >= ZOOM_LEVELS.length) return;
   setZoom(next);
 }
+const zoomIn  = document.getElementById('zoom-in');
+const zoomOut = document.getElementById('zoom-out');
+zoomIn.addEventListener('click', () => doZoom(1));
+zoomOut.addEventListener('click', () => doZoom(-1));
 function setZoom(idx) {
   zoomIdx    = idx;
+  zoomIn.disabled  = idx === ZOOM_LEVELS.length - 1;
+  zoomOut.disabled = idx === 0;
   targetDist = ZOOM_LEVELS[zoomIdx].dist;
   setView(ZOOM_LEVELS[zoomIdx].view);
 }
