@@ -66,6 +66,7 @@
   gen_polar_tiles.py  — polar tile generator (gnomonic projection)
   tiles/far/          — 32 FAR equirectangular tiles
   tiles/near/         — NEAR equirectangular tiles (count from grid.json)
+  tiles/low-res/      — the same tiles, small: shown while the NEAR ones are loading
   cities.json         — cities for the search box (scripts/export_cities.py)
   city_marker.png     — marker over the city picked in the search box
   info.html           — text of the information window
@@ -414,9 +415,11 @@ scene.add(new THREE.AmbientLight(0xffffff, 1.0));
 // Globe rotates as a group — group rotation = camera orbit around the sphere
 const globeGroup = new THREE.Group();
 // lon=0° of the map sits at phi=0 (the +X axis in sphere geometry).
-// Camera starts at +Z, so rotate the globe 90° around Y so the
-// map's lon=0° faces the camera on startup.
-globeGroup.rotation.y = -Math.PI / 2;
+// Camera looks from +Z, so a turn of -90° around Y would bring lon=0° to the
+// middle; from there turn to the place shown when the page opens.
+const START_PLACE = { lat: 36.719, lon: -39.242 };   // Budorigum, from cities.json
+globeGroup.rotation.x = THREE.MathUtils.degToRad(START_PLACE.lat);
+globeGroup.rotation.y = -THREE.MathUtils.degToRad(START_PLACE.lon) - Math.PI / 2;
 scene.add(globeGroup);
 
 // Fit renderer to container size
@@ -843,6 +846,7 @@ const VIEWS = {
     cols: 72, rows: 36, seg: 60, tiles: null,
     label: '🔍 Detailed view',
     dir: 'tiles/near',
+    lowDir: 'tiles/low-res',
   },
 };
 
@@ -982,6 +986,8 @@ const groupCache = {};  // cache: name → THREE.Group (unchanged)
 const maxAniso   = renderer.capabilities.getMaxAnisotropy();
 
 // ── Helper: load texture from URL or use fallback canvas ──
+// Returns the image, so that loading can be cancelled. If there is no fallback
+// (fallbackFn missing or returning null), onDone gets null after an error.
 function loadTexture(src, fallbackFn, onDone) {
   const img = new Image();
   img.onload = () => {
@@ -995,12 +1001,14 @@ function loadTexture(src, fallbackFn, onDone) {
     onDone(tex);
   };
   img.onerror = () => {
-    const cv  = fallbackFn();
+    const cv  = fallbackFn && fallbackFn();
+    if (!cv) { onDone(null); return; }
     const tex = new THREE.CanvasTexture(cv);
     tex.anisotropy = maxAniso;
     onDone(tex);
   };
   img.src = src;
+  return img;
 }
 
 // ── Fallback: kolorowa siatka dla kafelka equirectangular ──
@@ -1205,28 +1213,32 @@ function loadView(name, isCancelled, onDone) {
 // ═══════════════════════════════════════════════════════════════════════
 // NEAR TILE MANAGER — on-demand, frustum-culled, memory-safe
 // ═══════════════════════════════════════════════════════════════════════
+// Every tile is loaded twice: first the small file from tiles/low-res (~2 kB), so
+// that the map is there at once, then the full one, which takes its place.
+//
 // NOTE: nearManager is initialised lazily on first activation so that
 // VIEWS.near.cols/rows are already set by applyGridJson.
 let nearManager = null;
 
 function buildNearManager() {
-  const CONCURRENCY = 6;    // max parallel HTTP requests
-  const LOAD_DEG    = 1;    // extra degrees loaded around the screen (prefetch ring)
-  const KEEP_DEG    = 5;    // extra degrees kept in memory, so small moves do not reload
+  // parallel — max parallel HTTP requests
+  // load     — extra degrees loaded around the screen (prefetch ring)
+  // keep     — extra degrees kept in memory, so small moves do not reload
+  const LEVELS = {
+    low:  { dir: VIEWS.near.lowDir, parallel: 16, load: 5, keep: 10 },
+    high: { dir: VIEWS.near.dir,    parallel: 6,  load: 1, keep: 5  },
+  };
 
   // Snapshot cfg after applyGridJson has run
   const cols = VIEWS.near.cols;   // 288
   const rows = VIEWS.near.rows;   // 144
-  const dir  = VIEWS.near.dir;
 
-  const group    = new THREE.Group();
-  const state    = {};   // key → 'loading'|'loaded'|'error'  (absent = idle)
-  const meshes   = {};
-  const textures = {};
-  const geos     = {};
+  const group = new THREE.Group();
+  const live  = {};   // key → { row, col, mesh, low, high }, low/high: null or { img, tex, done }
+  const geos  = {};
+  const busy  = { low: 0, high: 0 };     // requests in flight
+  const queue = { low: [], high: [] };   // tiles to load, the most important first
 
-  let inFlight    = 0;
-  let loadQueue   = [];
   let lastUpdateT = 0;
   const UPDATE_MS = 150;
 
@@ -1256,7 +1268,7 @@ function buildNearManager() {
   }
 
   // Tiles on screen when the camera is at the given distance, plus a margin.
-  // Returns Map: key → { row, col, dot } (dot: 1 = centre of the screen).
+  // Returns Map: key → { row, col, key, dot } (dot: 1 = centre of the screen).
   const probe   = new THREE.PerspectiveCamera();
   const frustum = new THREE.Frustum();
   const matrix  = new THREE.Matrix4();
@@ -1275,86 +1287,103 @@ function buildNearManager() {
     for (const { row, col, key, centre } of tiles) {
       sphere.center.copy(centre).applyMatrix4(globeGroup.matrixWorld);
       const dot = sphere.center.z;   // camera looks along the Z axis
-      if (dot > horizon && frustum.intersectsSphere(sphere)) found.set(key, { row, col, dot });
+      if (dot > horizon && frustum.intersectsSphere(sphere)) found.set(key, { row, col, key, dot });
     }
     return found;
   }
 
-  function evict(keep) {
-    for (const key of Object.keys(meshes)) {
-      if (!keep.has(key)) {
-        group.remove(meshes[key]);
-        meshes[key].material.dispose();
-        textures[key].dispose();
-        delete meshes[key];
-        delete textures[key];
-        delete state[key];
+  // Put the best texture a tile has on the globe
+  function show(tile) {
+    const level = ['high', 'low'].find(l => tile[l] && tile[l].tex);
+    if (!level) {
+      if (tile.mesh) { group.remove(tile.mesh); tile.mesh.material.dispose(); tile.mesh = null; }
+      return;
+    }
+    if (!tile.mesh) {
+      const geo = getGeo(tile.row, tile.col);
+      if (!geo.index || !geo.index.count) return;   // all of it is under a polar cap
+      tile.mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
+        map: tile[level].tex, side: THREE.FrontSide,
+        polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1,
+      }));
+      tile.mesh.renderOrder = 0.5;   // over FAR (0), under polar caps (1)
+      group.add(tile.mesh);
+    }
+    tile.mesh.material.map = tile[level].tex;
+    tile.mesh.userData.tileFile = `${LEVELS[level].dir}/${tileKey(tile.row, tile.col)}.webp`;
+  }
+
+  function load(level, { row, col, key }) {
+    const tile = live[key] = live[key] || { row, col, mesh: null, low: null, high: null };
+    const part = tile[level] = { img: null, tex: null, done: false };
+    busy[level]++;
+    part.img = loadTexture(`${LEVELS[level].dir}/${key}.webp`,
+      () => level === 'low' || (tile.low && tile.low.tex) ? null : makeTileFallback(col, row, cols, rows),
+      (tex) => {
+        busy[level]--;
+        part.tex  = tex;
+        part.done = true;
+        show(tile);
+        pump();
       }
+    );
+  }
+
+  // Free one level of a tile; cancels the request if it is still running
+  function drop(tile, level) {
+    const part = tile[level];
+    if (!part) return;
+    if (!part.done) {
+      part.img.onload = part.img.onerror = null;
+      part.img.src = '';
+      busy[level]--;
+    }
+    tile[level] = null;
+    show(tile);
+    if (part.tex) part.tex.dispose();
+  }
+
+  function evict(keep) {
+    for (const [key, tile] of Object.entries(live)) {
+      for (const level of ['high', 'low']) if (!keep[level].has(key)) drop(tile, level);
+      if (!tile.low && !tile.high) delete live[key];
     }
   }
 
   function pump() {
-
-    while (inFlight < CONCURRENCY && loadQueue.length > 0) {
-      const { row, col } = loadQueue.shift();
-      const key        = tileKey(row, col);
-      if (state[key]) continue;
-      state[key] = 'loading';
-      inFlight++;
-      const src = `${dir}/${key}.webp`;
-      loadTexture(src,
-        () => makeTileFallback(col, row, cols, rows),
-        (tex) => {
-          inFlight--;
-          if (state[key] !== 'loading') { tex.dispose(); pump(); return; }
-          const geo = getGeo(row, col);
-          if (geo.index && geo.index.count > 0) {
-            const mat = new THREE.MeshBasicMaterial({
-              map: tex, side: THREE.FrontSide,
-              polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1,
-            });
-            const mesh = new THREE.Mesh(geo, mat);
-            mesh.renderOrder = 0.5;   // over FAR (0), under polar caps (1)
-            mesh.userData.tileFile = src;
-            textures[key] = tex;
-            meshes[key]   = mesh;
-            state[key]    = 'loaded';
-            group.add(mesh);
-          } else {
-            console.warn('[near] empty geo for', key, 'index:', geo.index ? geo.index.count : 'null');
-            state[key] = 'error';
-          }
-          pump();
-        }
-      );
+    for (const level of ['low', 'high']) {
+      // Full tiles wait until all the small ones are there, and until the camera
+      // stops: putting them on the graphics card makes the zoom stutter
+      if (level === 'high' && (queue.low.length || busy.low || camera.position.z !== targetDist)) return;
+      while (busy[level] < LEVELS[level].parallel && queue[level].length) {
+        const next = queue[level].shift();
+        if (!live[next.key] || !live[next.key][level]) load(level, next);
+      }
     }
   }
 
   function update(now) {
-    if (now - lastUpdateT < UPDATE_MS) { pump(); return; }
+    if (now - lastUpdateT < UPDATE_MS) return;
     lastUpdateT = now;
 
     // Load for the zoom level we are heading to; while the camera is still
     // further away, keep what is on screen now.
-    const wanted = tilesInView(targetDist, LOAD_DEG);
-    evict(tilesInView(Math.max(targetDist, camera.position.z), KEEP_DEG));
+    const keepDist = Math.max(targetDist, camera.position.z);
+    evict({ low: tilesInView(keepDist, LEVELS.low.keep), high: tilesInView(keepDist, LEVELS.high.keep) });
 
     // Closest to the centre of the screen load first
-    loadQueue = [...wanted].filter(([key]) => !state[key]).map(([, tile]) => tile)
-                           .sort((a, b) => b.dot - a.dot);
+    for (const level of ['low', 'high']) {
+      queue[level] = [...tilesInView(targetDist, LEVELS[level].load).values()]
+        .filter(({ key }) => !live[key] || !live[key][level])
+        .sort((a, b) => b.dot - a.dot);
+    }
     pump();
   }
 
   function reset() {
-    for (const key of Object.keys(meshes)) {
-      group.remove(meshes[key]);
-      meshes[key].material.dispose();
-      textures[key].dispose();
-    }
-    Object.keys(meshes).forEach(k => delete meshes[k]);
-    Object.keys(textures).forEach(k => delete textures[k]);
-    Object.keys(state).forEach(k => delete state[k]);
-    loadQueue = [];
+    queue.low = [];
+    queue.high = [];
+    evict({ low: new Map(), high: new Map() });
   }
 
   return { group, update, reset };
@@ -1468,7 +1497,21 @@ function setView(name) {
 // ═══════════════════════════════════════════════════════════════════════
 // ZOOM — one level per step, see ZOOM_LEVELS
 // ═══════════════════════════════════════════════════════════════════════
-let targetDist = ZOOM_LEVELS[START_ZOOM].dist; // smoothly animated in render loop
+let targetDist = ZOOM_LEVELS[START_ZOOM].dist; // the camera moves there in the render loop
+
+// Time for one zoom level. The speed is constant to the eye: the height above the
+// globe changes by the same factor (~2.5, as between the levels) in the same time.
+const ZOOM_MS    = 500;
+const ZOOM_SPEED = Math.log(2.5) / ZOOM_MS;
+
+// Move the camera towards targetDist; ms = time since the last frame
+function moveCamera(ms) {
+  if (camera.position.z === targetDist) return;
+  const left = Math.log((targetDist - 1) / (camera.position.z - 1));
+  const step = ZOOM_SPEED * Math.min(ms, 50);   // after a slow frame go on smoothly, do not jump
+  camera.position.z = Math.abs(left) <= step ? targetDist
+                    : 1 + (camera.position.z - 1) * Math.exp(Math.sign(left) * step);
+}
 
 function doZoom(delta) {
   const next = zoomIdx + delta;
@@ -1826,8 +1869,10 @@ function refreshCoords() {
 // ═══════════════════════════════════════════════════════════════════════
 // RENDER LOOP
 // ═══════════════════════════════════════════════════════════════════════
+let lastFrameT = performance.now();
 function animate() {
   requestAnimationFrame(animate);
+  const now = performance.now();
 
   if (flight) {
     // Turning to a city picked in the search box
@@ -1851,11 +1896,11 @@ function animate() {
   // Clamp X rotation to prevent flipping the globe past the poles
   globeGroup.rotation.x = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, globeGroup.rotation.x));
 
-  // Smooth camera lerp toward target distance
-  camera.position.z += (targetDist - camera.position.z) * 0.09;
+  moveCamera(now - lastFrameT);
+  lastFrameT = now;
 
   // Update NEAR tile manager when active (throttled internally)
-  if (nearManager && activeName === 'near') nearManager.update(performance.now());
+  if (nearManager && activeName === 'near') nearManager.update(now);
 
   renderer.render(scene, camera);
   if (markerCity) placeMarker();
