@@ -66,6 +66,12 @@
   gen_polar_tiles.py  — polar tile generator (gnomonic projection)
   tiles/far/          — 32 FAR equirectangular tiles
   tiles/near/         — NEAR equirectangular tiles (count from grid.json)
+  tiles/low-res/      — the same tiles, small: shown while the NEAR ones are loading
+  cities.json         — cities for the search box (scripts/export_cities.py)
+  city_marker.png     — marker over the city picked in the search box
+  info.html           — text of the information window
+  info_frame.png      — frame of the information window (lines)
+  info_frame_fill.webp — shape of that frame, for the paper under the lines
   tiles/polar_n.webp  — north polar cap (gnomonic, 2048×2048)
   tiles/polar_s.webp  — south polar cap (gnomonic, 2048×2048)
 
@@ -133,15 +139,75 @@ canvas#c:active{cursor:grabbing;}
   pointer-events:none;backdrop-filter:blur(6px);white-space:nowrap;
 }
 
-/* ── Legend toggle button (bottom right, above zoom badge) ── */
-#legend-btn{
-  position:absolute;bottom:48px;right:16px;z-index:9;
-  background:var(--panel);border:1px solid var(--border);border-radius:20px;
-  padding:4px 14px;font-size:.65rem;letter-spacing:.14em;text-transform:uppercase;
-  color:var(--txt);font-family:'Cinzel',serif;
-  cursor:pointer;backdrop-filter:blur(6px);white-space:nowrap;
+/* ── Round buttons: zoom in, zoom out, information (bottom right, above zoom badge) ── */
+#zoom-in,#zoom-out,#info-btn{
+  position:absolute;right:16px;z-index:9;
+  width:34px;height:34px;border-radius:50%;
 }
-#legend-btn:hover{ border-color:var(--gold-d);color:var(--gold); }
+#zoom-in{ bottom:132px; }
+#zoom-out{ bottom:90px; }
+#zoom-in,#zoom-out{ font:700 1.3rem/1 Georgia,serif;padding-bottom:5px; }
+#zoom-in:disabled,#zoom-out:disabled{ opacity:.45;cursor:default; }
+#info-btn{ bottom:48px;font:italic 700 1.15rem/1 Georgia,serif; }
+#zoom-in,#zoom-out,#info-btn,#info-close{
+  background:var(--panel);border:1px solid var(--border);color:var(--txt);
+  cursor:pointer;backdrop-filter:blur(6px);
+}
+#zoom-in:enabled:hover,#zoom-out:enabled:hover,#info-btn:hover,#info-close:hover{ border-color:var(--gold-d);color:var(--gold); }
+
+/* ── Information window ── */
+#info{
+  --paper:#d9ba7c;      /* browns of the map */
+  --line:#4a3214;
+  --link:#7a2e0c;
+  position:fixed;inset:0;margin:auto;
+  width:min(860px,94vw,100vh);aspect-ratio:2371/2247;   /* size of info_frame.png */
+  max-width:none;max-height:none;
+  background:none;border:none;overflow:visible;
+  color:var(--line);
+}
+#info::backdrop{ background:rgba(0,0,0,.45); }
+#info-paper,#info-lines{ position:absolute;inset:0; }
+#info-paper{
+  background:var(--paper);
+  -webkit-mask:url(info_frame_fill.webp) center/100% 100% no-repeat;
+  mask:url(info_frame_fill.webp) center/100% 100% no-repeat;
+}
+#info-lines{
+  background:var(--line);
+  -webkit-mask:url(info_frame.png) center/100% 100% no-repeat;
+  mask:url(info_frame.png) center/100% 100% no-repeat;
+}
+#info-text{
+  position:absolute;left:29%;right:23.5%;top:41%;bottom:19%;   /* the empty part of the cloth */
+  overflow-y:auto;outline:none;
+  font:1rem/1.5 Georgia,serif;
+  -webkit-user-select:text;user-select:text;
+  scrollbar-width:none;   /* #info-bar instead: many systems hide their own scrollbars */
+}
+#info-text::-webkit-scrollbar{ display:none; }
+#info-bar{
+  position:absolute;right:20%;width:16px;top:41%;bottom:19%;
+  touch-action:none;cursor:pointer;
+}
+#info-bar::before{   /* track */
+  content:'';position:absolute;left:7px;width:2px;top:0;bottom:0;
+  background:var(--line);opacity:.35;
+}
+#info-thumb{
+  position:absolute;left:4px;width:8px;border-radius:4px;background:var(--line);
+}
+#info-text h2{ font:700 1.15rem/1.3 'Cinzel',serif;margin-bottom:.4em; }
+#info-text p{ margin-bottom:.9em; }
+#info-text a{ color:var(--link); }
+#info-close{
+  position:absolute;left:89%;top:22%;transform:translate(-50%,-50%);
+  width:34px;height:34px;border-radius:50%;font:1.3rem/1 Georgia,serif;
+}
+@media (max-width:600px){
+  #info{ width:min(115vw,100vh);left:50%;right:auto;transform:translateX(-50%); }   /* only the ornaments go off the screen */
+  #info-text{ font-size:.85rem; }
+}
 
 /* ── Zoom badge (bottom right) ── */
 #badge-zoom{
@@ -150,35 +216,45 @@ canvas#c:active{cursor:grabbing;}
   padding:3px 11px;font-size:.63rem;letter-spacing:.1em;pointer-events:none;
 }
 
-/* ── Language selector (top right) ── */
-#lang-wrap{
-  position:absolute;top:12px;right:16px;z-index:8;
+/* ── City search (top right) ── */
+#search{
+  position:absolute;top:12px;right:16px;z-index:10;
+  width:min(240px,calc(100vw - 32px));
 }
-#lang-btn{
+#search-input{
+  width:100%;
   background:var(--panel);border:1px solid var(--border);border-radius:20px;
-  padding:4px 14px;font-size:.65rem;letter-spacing:.14em;text-transform:uppercase;
+  padding:6px 16px;font-size:.75rem;letter-spacing:.06em;
   color:var(--txt);font-family:'Cinzel',serif;
-  cursor:pointer;backdrop-filter:blur(6px);white-space:nowrap;
-  display:flex;align-items:center;gap:8px;
+  backdrop-filter:blur(6px);outline:none;
+  -webkit-user-select:text;user-select:text;
 }
-#lang-btn:hover{ border-color:var(--gold-d);color:var(--gold); }
-#lang-btn::after{ content:'▾';font-size:.6rem;opacity:.7; }
-#lang-dropdown{
+#search-input::placeholder{ color:var(--txt);opacity:.6; }
+#search-input:hover,#search-input:focus{ border-color:var(--gold-d); }
+#search-list{
   display:none;
-  position:absolute;top:calc(100% + 6px);right:0;
+  position:absolute;top:calc(100% + 6px);left:0;right:0;
+  max-height:min(320px,60vh);overflow-y:auto;
   background:var(--panel);border:1px solid var(--border);border-radius:8px;
-  overflow:hidden;backdrop-filter:blur(8px);
-  min-width:140px;
+  backdrop-filter:blur(8px);
 }
-#lang-wrap.open #lang-dropdown{ display:block; }
-.lang-option{
-  display:block;width:100%;text-align:left;
-  padding:7px 16px;font-size:.65rem;letter-spacing:.12em;text-transform:uppercase;
-  color:var(--txt);font-family:'Cinzel',serif;background:none;border:none;
-  cursor:pointer;white-space:nowrap;
+#search.open #search-list{ display:block; }
+.search-option,.search-empty{ padding:7px 16px;font-size:.75rem;letter-spacing:.04em; }
+.search-option{ cursor:pointer; }
+.search-option[aria-selected="true"]{ background:rgba(232,184,48,.12);color:var(--gold); }
+.search-option small{ display:block;font-size:.62rem;opacity:.7; }
+.search-empty{ opacity:.6; }
+
+/* ── Marker over the city picked in the search box ── */
+#city-marker{
+  display:none;
+  position:absolute;width:62px;height:57px;margin:-28.5px 0 0 -31px;   /* left/top = its centre */
+  z-index:3;pointer-events:none;
+  -webkit-mask:url(city_marker.png) center/100% 100% no-repeat;
+  mask:url(city_marker.png) center/100% 100% no-repeat;
+  animation:marker-pulse .5s ease-in-out infinite alternate;
 }
-.lang-option:hover{ background:rgba(232,184,48,.12);color:var(--gold); }
-.lang-option.active{ color:var(--gold);font-weight:600; }
+@keyframes marker-pulse{ from{background:#6b0000} to{background:#ff4040} }
 
 /* ── Debug mode ── */
 #dbg-tooltip{
@@ -262,10 +338,15 @@ canvas#c:active{cursor:grabbing;}
     color:rgba(255,255,255,0.7);font:13px/1 monospace;pointer-events:none;
     text-shadow:0 1px 3px #000;letter-spacing:.04em;"></div>
 
-  <!-- Language selector — top right -->
-  <div id="lang-wrap">
-    <button id="lang-btn" aria-haspopup="listbox">Théah</button>
-    <div id="lang-dropdown" role="listbox"></div>
+  <!-- Marker over the city picked in the search box -->
+  <div id="city-marker"></div>
+
+  <!-- City search — top right -->
+  <div id="search">
+    <input id="search-input" type="text" placeholder="Search city…" aria-label="Search city"
+           role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="search-list"
+           autocomplete="off" autocapitalize="off" spellcheck="false">
+    <div id="search-list" role="listbox" aria-label="Cities"></div>
   </div>
 
   <!-- Loading screen — disappears after all tiles and polar caps are loaded -->
@@ -287,15 +368,18 @@ canvas#c:active{cursor:grabbing;}
   <!-- Debug mode tooltip -->
   <div id="dbg-tooltip"></div>
 
-  <!-- Legend image — bottom right corner, hidden by default -->
-  <img id="legend" src="legend.png"
-       style="position:absolute;bottom:90px;right:48px;z-index:8;
-              max-width:260px;max-height:40vh;
-              pointer-events:none;display:none;"
-       onerror="this.style.display='none'"
-       alt="Legenda">
-  <!-- Legend toggle button -->
-  <button id="legend-btn">Legenda</button>
+  <!-- Zoom buttons -->
+  <button id="zoom-in" aria-label="Zoom in">+</button>
+  <button id="zoom-out" aria-label="Zoom out">−</button>
+
+  <!-- Information button and window -->
+  <button id="info-btn" aria-label="Information" aria-haspopup="dialog">i</button>
+  <dialog id="info" aria-label="Information">
+    <div id="info-paper"><div id="info-lines"></div></div>
+    <div id="info-text" tabindex="0"></div>
+    <div id="info-bar" aria-hidden="true"><div id="info-thumb"></div></div>
+    <button id="info-close" aria-label="Close">×</button>
+  </dialog>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
@@ -321,10 +405,17 @@ renderer.setClearColor(0x000000, 1);
 const scene  = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(45, 1, 0.01, 50);
 
-// Camera distances for two zoom levels (sphere radius = 1.0)
-const ZOOM_DIST = [3.4, 1.15];
-let zoomIdx = 0;
-camera.position.z = ZOOM_DIST[0];
+// Zoom levels: tile set and camera distance (sphere radius = 1.0).
+// Each step brings the camera ~2.5× closer to the surface.
+const ZOOM_LEVELS = [
+  { name: '1',   view: 'far',  dist: 3.4  },
+  { name: '1.2', view: 'far',  dist: 1.95 },
+  { name: '1.3', view: 'near', dist: 1.38 },
+  { name: '2',   view: 'near', dist: 1.15 },
+];
+const START_ZOOM = 1;   // index in ZOOM_LEVELS shown when the page opens
+let zoomIdx = START_ZOOM;
+camera.position.z = ZOOM_LEVELS[START_ZOOM].dist;
 
 // Full ambient lighting — textures visible without shadows
 scene.add(new THREE.AmbientLight(0xffffff, 1.0));
@@ -332,9 +423,11 @@ scene.add(new THREE.AmbientLight(0xffffff, 1.0));
 // Globe rotates as a group — group rotation = camera orbit around the sphere
 const globeGroup = new THREE.Group();
 // lon=0° of the map sits at phi=0 (the +X axis in sphere geometry).
-// Camera starts at +Z, so rotate the globe 90° around Y so the
-// map's lon=0° faces the camera on startup.
-globeGroup.rotation.y = -Math.PI / 2;
+// Camera looks from +Z, so a turn of -90° around Y would bring lon=0° to the
+// middle; from there turn to the place shown when the page opens.
+const START_PLACE = { lat: 36.719, lon: -39.242 };   // Budorigum, from cities.json
+globeGroup.rotation.x = THREE.MathUtils.degToRad(START_PLACE.lat);
+globeGroup.rotation.y = -THREE.MathUtils.degToRad(START_PLACE.lon) - Math.PI / 2;
 scene.add(globeGroup);
 
 // Fit renderer to container size
@@ -761,128 +854,81 @@ const VIEWS = {
     cols: 72, rows: 36, seg: 60, tiles: null,
     label: '🔍 Detailed view',
     dir: 'tiles/near',
+    lowDir: 'tiles/low-res',
   },
 };
 
-// ═══════════════════════════════════════════════════════════════════════
-// LANGUAGE SYSTEM
-// ═══════════════════════════════════════════════════════════════════════
-//
-// Each language entry:
-//   id    — subdirectory name under tiles/  (e.g. "avalon" → tiles/avalon/near/)
-//           If a tile is missing, falls back to tiles/near/ automatically.
-//   label — display name in the UI
-//
-// To add a new language: append an entry to LANGUAGES. That's it.
-// ═══════════════════════════════════════════════════════════════════════
-const LANGUAGES = [
-  { id: 'avalon',   label: 'Avalon'   },
-  { id: 'sarmatia', label: 'Sarmatia' },
-];
+// ── Information window — text from info.html ─────────────────────────
+(function initInfo() {
+  const win  = document.getElementById('info');
+  const text = document.getElementById('info-text');
+  let ready  = null;   // promise: text and frame loaded, on the first opening
 
-let activeLang = LANGUAGES[0];   // currently selected language (default: first in list)
-
-// Apply a language: update VIEWS dirs, flush caches, reload current view.
-function setLang(lang) {
-  if (lang.id === activeLang.id) return;
-  activeLang = lang;
-
-  VIEWS.near.dir = `tiles/${lang.id}/near`;
-  VIEWS.far.dir  = `tiles/${lang.id}/far`;
-
-  console.log(`[lang] "${lang.label}"  near→${VIEWS.near.dir}  far→${VIEWS.far.dir}`);
-
-  // Swap legend image — falls back to legend.png if lang-specific one missing
-  const legendEl = document.getElementById('legend');
-  if (legendEl) {
-    const langSrc = `${lang.id}_legend.png`;
-    const fallback = 'legend.png';
-    legendEl.onerror = () => { legendEl.onerror = null; legendEl.src = fallback; if (legendVisible) legendEl.style.display = ''; };
-    legendEl.onload  = () => { if (legendVisible) legendEl.style.display = ''; };
-    legendEl.src = langSrc;
-  }
-
-  // Flush FAR cache so it reloads from the new dir
-  delete groupCache['far'];
-
-  // Rebuild nearManager so it snapshots the new dir
-  if (nearManager) {
-    nearManager.reset();
-    globeGroup.remove(nearManager.group);
-    nearManager = null;
-  }
-
-  // Force reload of the active view
-  const prev = activeName;
-  activeName = null;
-  setView(prev);
-
-  // Update UI
-  langUpdateUI();
-  legendBtn.textContent = t('legend_btn');
-}
-
-// ── Language UI ──────────────────────────────────────────────────────
-const langWrap     = document.getElementById('lang-wrap');
-const langBtn      = document.getElementById('lang-btn');
-const langDropdown = document.getElementById('lang-dropdown');
-
-function langUpdateUI() {
-  langBtn.childNodes[0].textContent = activeLang.label;
-  langDropdown.innerHTML = '';
-  LANGUAGES.forEach(lang => {
-    const isActive = lang.id === activeLang.id;
-    const btn = document.createElement('button');
-    btn.className = 'lang-option' + (isActive ? ' active' : '');
-    btn.textContent = lang.label;
-    btn.addEventListener('click', () => {
-      langWrap.classList.remove('open');
-      if (!isActive) setLang(lang);
+  function loadImage(src) {
+    return new Promise(done => {
+      const img = new Image();
+      img.onload = img.onerror = done;
+      img.src = src;
     });
-    langDropdown.appendChild(btn);
+  }
+
+  async function load() {
+    const [html] = await Promise.all([
+      fetch('info.html').then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.text(); }),
+      loadImage('info_frame.png'),
+      loadImage('info_frame_fill.webp'),
+    ]);
+    text.innerHTML = html;
+    text.querySelectorAll('a[href]').forEach(a => { a.target = '_blank'; a.rel = 'noopener'; });
+  }
+
+  document.getElementById('info-btn').addEventListener('click', async () => {
+    try {
+      await (ready = ready || load());
+    } catch (e) {
+      ready = null;   // try again on the next click
+      console.warn('[info.html] Not loaded', e);
+      text.textContent = 'The text could not be loaded.';
+    }
+    if (win.open) return;
+    win.showModal();
+    text.scrollTop = 0;
+    refreshBar();
+    text.focus();
   });
-}
 
-// ── i18n — loaded from i18n.json ────────────────────────────────────
-let I18N = {};
-(function loadI18n() {
-  try {
-    const xhr = new XMLHttpRequest();
-    xhr.open('GET', 'i18n.json', false);
-    xhr.send();
-    if (xhr.status === 200) I18N = JSON.parse(xhr.responseText);
-  } catch(e) { console.warn('[i18n] Not loaded', e); }
+  // Scrollbar — shown only when the text does not fit in the frame
+  const bar   = document.getElementById('info-bar');
+  const thumb = document.getElementById('info-thumb');
+  let grabY   = 0;   // where the thumb is held, px from its top
+
+  function refreshBar() {
+    const over = text.scrollHeight - text.clientHeight;
+    bar.style.display = over > 1 ? '' : 'none';
+    if (over <= 1) return;
+    const height = Math.max(24, bar.clientHeight * text.clientHeight / text.scrollHeight);
+    thumb.style.height = `${height}px`;
+    thumb.style.top    = `${(bar.clientHeight - height) * text.scrollTop / over}px`;
+  }
+  function dragBar(e) {
+    const y = e.clientY - bar.getBoundingClientRect().top - grabY;
+    text.scrollTop = y / (bar.clientHeight - thumb.offsetHeight) * (text.scrollHeight - text.clientHeight);
+    refreshBar();
+  }
+  text.addEventListener('scroll', refreshBar);
+  new ResizeObserver(refreshBar).observe(text);   // also fires when the window opens
+  bar.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    const onThumb = e.target === thumb;
+    grabY = onThumb ? e.clientY - thumb.getBoundingClientRect().top : thumb.offsetHeight / 2;
+    bar.setPointerCapture(e.pointerId);
+    dragBar(e);
+  });
+  bar.addEventListener('pointermove', e => { if (bar.hasPointerCapture(e.pointerId)) dragBar(e); });
+
+  document.getElementById('info-close').addEventListener('click', () => win.close());
+  win.addEventListener('keydown', e => e.stopPropagation());   // no map zoom under the window
 })();
-
-function t(key) {
-  const lang = I18N[activeLang.id];
-  return (lang && lang[key]) || key;
-}
-
-// ── Legend toggle ────────────────────────────────────────────────────
-const legendBtn = document.getElementById('legend-btn');
-const legendImg = document.getElementById('legend');
-let legendVisible = false;
-legendBtn.addEventListener('click', () => {
-  legendVisible = !legendVisible;
-  legendImg.style.display = legendVisible ? '' : 'none';
-});
-legendBtn.textContent = t('legend_btn');
-
-// Toggle dropdown open/close
-langBtn.addEventListener('click', (e) => {
-  e.stopPropagation();
-  const opening = !langWrap.classList.contains('open');
-  langWrap.classList.toggle('open');
-  if (opening) langUpdateUI();   // refresh availability on open
-});
-
-// Close on outside click
-document.addEventListener('click', () => langWrap.classList.remove('open'));
-langDropdown.addEventListener('click', e => e.stopPropagation());
-
-// Initial UI render
-langUpdateUI();
 
 // Polar tile paths (gnomonic projection)
 const POLAR_TILES = {
@@ -948,10 +994,9 @@ const groupCache = {};  // cache: name → THREE.Group (unchanged)
 const maxAniso   = renderer.capabilities.getMaxAnisotropy();
 
 // ── Helper: load texture from URL or use fallback canvas ──
-// If fallbackSrc is provided and src fails to load, tries fallbackSrc first
-// before falling back to the canvas fallbackFn. Used for language tiles:
-// if tiles/avalon/near/X.webp is missing, loads tiles/near/X.webp instead.
-function loadTexture(src, fallbackFn, onDone, fallbackSrc) {
+// Returns the image, so that loading can be cancelled. If there is no fallback
+// (fallbackFn missing or returning null), onDone gets null after an error.
+function loadTexture(src, fallbackFn, onDone) {
   const img = new Image();
   img.onload = () => {
     const tex = new THREE.Texture(img);
@@ -964,17 +1009,14 @@ function loadTexture(src, fallbackFn, onDone, fallbackSrc) {
     onDone(tex);
   };
   img.onerror = () => {
-    if (fallbackSrc && fallbackSrc !== src) {
-      // Try the default-language tile before giving up
-      loadTexture(fallbackSrc, fallbackFn, onDone);
-    } else {
-      const cv  = fallbackFn();
-      const tex = new THREE.CanvasTexture(cv);
-      tex.anisotropy = maxAniso;
-      onDone(tex);
-    }
+    const cv  = fallbackFn && fallbackFn();
+    if (!cv) { onDone(null); return; }
+    const tex = new THREE.CanvasTexture(cv);
+    tex.anisotropy = maxAniso;
+    onDone(tex);
   };
   img.src = src;
+  return img;
 }
 
 // ── Fallback: kolorowa siatka dla kafelka equirectangular ──
@@ -1140,8 +1182,7 @@ function loadView(name, isCancelled, onDone) {
   }
 
   function loadOne({ row, col }) {
-    const src        = `${cfg.dir}/${row}_${col}.webp`;
-    const defaultSrc = `tiles/${name}/${row}_${col}.webp`;  // default-lang fallback
+    const src = `${cfg.dir}/${row}_${col}.webp`;
     loadTexture(src,
       () => makeTileFallback(col, row, cfg.cols, cfg.rows, cfg.diagColor),
       (tex) => {
@@ -1154,6 +1195,7 @@ function loadView(name, isCancelled, onDone) {
         if (geo.index && geo.index.count > 0) {
           const mat = new THREE.MeshBasicMaterial({
             map: tex, side: THREE.FrontSide,
+            depthWrite: false,   // NEAR tiles are drawn over this view
             polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1,
           });
           const mesh = new THREE.Mesh(geo, mat);
@@ -1162,8 +1204,7 @@ function loadView(name, isCancelled, onDone) {
         }
         pump();
         if (completed === needed) finish();
-      },
-      src !== defaultSrc ? defaultSrc : undefined
+      }
     );
   }
 
@@ -1180,45 +1221,51 @@ function loadView(name, isCancelled, onDone) {
 // ═══════════════════════════════════════════════════════════════════════
 // NEAR TILE MANAGER — on-demand, frustum-culled, memory-safe
 // ═══════════════════════════════════════════════════════════════════════
+// Every tile is loaded twice: first the small file from tiles/low-res (~2 kB), so
+// that the map is there at once, then the full one, which takes its place.
+//
 // NOTE: nearManager is initialised lazily on first activation so that
 // VIEWS.near.cols/rows are already set by applyGridJson.
 let nearManager = null;
 
 function buildNearManager() {
-  const CONCURRENCY = 6;    // max parallel HTTP requests
-  const BUFFER_DEG  = 5.0;  // extra degrees loaded around visible cap (prefetch ring)
+  // parallel — max parallel HTTP requests
+  // load     — extra degrees loaded around the screen (prefetch ring)
+  // keep     — extra degrees kept in memory, so small moves do not reload
+  const LEVELS = {
+    low:  { dir: VIEWS.near.lowDir, parallel: 16, load: 5, keep: 10 },
+    high: { dir: VIEWS.near.dir,    parallel: 6,  load: 1, keep: 5  },
+  };
 
   // Snapshot cfg after applyGridJson has run
   const cols = VIEWS.near.cols;   // 288
   const rows = VIEWS.near.rows;   // 144
-  const dir  = VIEWS.near.dir;
 
-  const group    = new THREE.Group();
-  const state    = {};   // key → 'loading'|'loaded'|'error'  (absent = idle)
-  const meshes   = {};
-  const textures = {};
-  const geos     = {};
+  const group = new THREE.Group();
+  const live  = {};   // key → { row, col, mesh, low, high }, low/high: null or { img, tex, done }
+  const geos  = {};
+  const busy  = { low: 0, high: 0 };     // requests in flight
+  const queue = { low: [], high: [] };   // tiles to load, the most important first
 
-  let inFlight    = 0;
-  let loadQueue   = [];
   let lastUpdateT = 0;
   const UPDATE_MS = 150;
 
-  // Pre-compute tile centre lat/lon (degrees) for fast distance test
-  const tileLat = new Float32Array(rows);   // centre lat of each row
-  const tileLon = new Float32Array(cols);   // centre lon of each col
-  for (let r = 0; r < rows; r++)
-    tileLat[r] = 90 - (r + 0.5) * (180 / rows);
-  for (let c = 0; c < cols; c++)
-    tileLon[c] = -180 + (c + 0.5) * (360 / cols);
-
-  // Angular radius of the visible cap at NEAR zoom distance
-  // acos(1/dist) gives the half-angle of the visible hemisphere
-  const NEAR_DIST = 1.15;   // must match ZOOM_DIST[1]
-  // Angular radius of visible cap: acos(1/dist). FOV does NOT add to this —
-  // the horizon is the hard limit regardless of field of view.
-  const VIS_DEG = Math.acos(1 / NEAR_DIST) * 180 / Math.PI;  // ~29.6°
-  const LOAD_RADIUS_DEG = VIS_DEG + BUFFER_DEG;  // ~33.6°
+  // Tiles as bounding spheres on the unit globe (same axes as buildTileGeo)
+  const tiles = [];
+  for (let r = 0; r < rows; r++) {
+    const theta = (r + 0.5) * Math.PI / rows;
+    // Skip tiles hidden under polar caps
+    if (Math.abs(90 - THREE.MathUtils.radToDeg(theta)) >= LAT_CAP_DEG) continue;
+    for (let c = 0; c < cols; c++) {
+      const phi = Math.PI - (c + 0.5) * 2 * Math.PI / cols;
+      tiles.push({
+        row: r, col: c, key: tileKey(r, c),
+        centre: new THREE.Vector3(Math.sin(theta) * Math.cos(phi), Math.cos(theta), Math.sin(theta) * Math.sin(phi)),
+      });
+    }
+  }
+  // Angular radius of a tile (half of its diagonal at the equator)
+  const TILE_RAD = Math.hypot(Math.PI / cols, Math.PI / rows / 2);
 
   function tileKey(r, c) { return `${r}_${c}`; }
 
@@ -1228,125 +1275,123 @@ function buildNearManager() {
     return geos[key];
   }
 
-  // Globe centre lat/lon from globeGroup rotation
-  // rotation.x = -lat_rad,  rotation.y = -lon_rad (negated due to flipped phi)
-  // Initial rotation.y = PI/2 corresponds to lon=0°, so subtract that offset.
-  function centreLatLon() {
-    // rotation.x positive → globe tilts north → southern hemisphere faces camera
-    // so visible lat = +rotation.x (not negated), matching tile row ordering
-    const lat = THREE.MathUtils.radToDeg(globeGroup.rotation.x);
-    const lon = -THREE.MathUtils.radToDeg(globeGroup.rotation.y + Math.PI / 2);
-    return { lat, lon };
+  // Tiles on screen when the camera is at the given distance, plus a margin.
+  // Returns Map: key → { row, col, key, dot } (dot: 1 = centre of the screen).
+  const probe   = new THREE.PerspectiveCamera();
+  const frustum = new THREE.Frustum();
+  const matrix  = new THREE.Matrix4();
+  const sphere  = new THREE.Sphere();
+  function tilesInView(dist, marginDeg) {
+    const radius  = TILE_RAD + THREE.MathUtils.degToRad(marginDeg);
+    const horizon = Math.cos(Math.acos(1 / dist) + radius);
+    probe.copy(camera, false);
+    probe.position.z = dist;
+    probe.updateMatrixWorld();
+    frustum.setFromProjectionMatrix(matrix.multiplyMatrices(probe.projectionMatrix, probe.matrixWorldInverse));
+    globeGroup.updateMatrixWorld();
+    sphere.radius = radius;
+
+    const found = new Map();
+    for (const { row, col, key, centre } of tiles) {
+      sphere.center.copy(centre).applyMatrix4(globeGroup.matrixWorld);
+      const dot = sphere.center.z;   // camera looks along the Z axis
+      if (dot > horizon && frustum.intersectsSphere(sphere)) found.set(key, { row, col, key, dot });
+    }
+    return found;
   }
 
-  // Great-circle angular distance between two points (degrees)
-  function gcDist(lat1, lon1, lat2, lon2) {
-    const toRad = Math.PI / 180;
-    const φ1 = lat1 * toRad, φ2 = lat2 * toRad;
-    const Δλ = (lon2 - lon1) * toRad;
-    const sinφ = Math.sin(φ1) * Math.sin(φ2);
-    const cosφ = Math.cos(φ1) * Math.cos(φ2) * Math.cos(Δλ);
-    return Math.acos(Math.max(-1, Math.min(1, sinφ + cosφ))) / toRad;
+  // Put the best texture a tile has on the globe
+  function show(tile) {
+    const level = ['high', 'low'].find(l => tile[l] && tile[l].tex);
+    if (!level) {
+      if (tile.mesh) { group.remove(tile.mesh); tile.mesh.material.dispose(); tile.mesh = null; }
+      return;
+    }
+    if (!tile.mesh) {
+      const geo = getGeo(tile.row, tile.col);
+      if (!geo.index || !geo.index.count) return;   // all of it is under a polar cap
+      tile.mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
+        map: tile[level].tex, side: THREE.FrontSide,
+        polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1,
+      }));
+      tile.mesh.renderOrder = 0.5;   // over FAR (0), under polar caps (1)
+      group.add(tile.mesh);
+    }
+    tile.mesh.material.map = tile[level].tex;
+    tile.mesh.userData.tileFile = `${LEVELS[level].dir}/${tileKey(tile.row, tile.col)}.webp`;
   }
 
-  function evict(wantedSet) {
-    for (const key of Object.keys(meshes)) {
-      if (!wantedSet.has(key)) {
-        group.remove(meshes[key]);
-        meshes[key].material.dispose();
-        textures[key].dispose();
-        delete meshes[key];
-        delete textures[key];
-        delete state[key];
+  function load(level, { row, col, key }) {
+    const tile = live[key] = live[key] || { row, col, mesh: null, low: null, high: null };
+    const part = tile[level] = { img: null, tex: null, done: false };
+    busy[level]++;
+    part.img = loadTexture(`${LEVELS[level].dir}/${key}.webp`,
+      () => level === 'low' || (tile.low && tile.low.tex) ? null : makeTileFallback(col, row, cols, rows),
+      (tex) => {
+        busy[level]--;
+        part.tex  = tex;
+        part.done = true;
+        show(tile);
+        pump();
       }
+    );
+  }
+
+  // Free one level of a tile; cancels the request if it is still running
+  function drop(tile, level) {
+    const part = tile[level];
+    if (!part) return;
+    if (!part.done) {
+      part.img.onload = part.img.onerror = null;
+      part.img.src = '';
+      busy[level]--;
+    }
+    tile[level] = null;
+    show(tile);
+    if (part.tex) part.tex.dispose();
+  }
+
+  function evict(keep) {
+    for (const [key, tile] of Object.entries(live)) {
+      for (const level of ['high', 'low']) if (!keep[level].has(key)) drop(tile, level);
+      if (!tile.low && !tile.high) delete live[key];
     }
   }
 
   function pump() {
-
-    while (inFlight < CONCURRENCY && loadQueue.length > 0) {
-      const { row, col } = loadQueue.shift();
-      const key        = tileKey(row, col);
-      if (state[key]) continue;
-      state[key] = 'loading';
-      inFlight++;
-      const src        = `${dir}/${key}.webp`;
-      const defaultSrc = `tiles/near/${key}.webp`;   // default-lang fallback
-      loadTexture(src,
-        () => makeTileFallback(col, row, cols, rows),
-        (tex) => {
-          inFlight--;
-          if (state[key] !== 'loading') { tex.dispose(); pump(); return; }
-          const geo = getGeo(row, col);
-          if (geo.index && geo.index.count > 0) {
-            const mat = new THREE.MeshBasicMaterial({
-              map: tex, side: THREE.FrontSide,
-              polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1,
-            });
-            const mesh = new THREE.Mesh(geo, mat);
-            mesh.userData.tileFile = src;
-            textures[key] = tex;
-            meshes[key]   = mesh;
-            state[key]    = 'loaded';
-            group.add(mesh);
-          } else {
-            console.warn('[near] empty geo for', key, 'index:', geo.index ? geo.index.count : 'null');
-            state[key] = 'error';
-          }
-          pump();
-        },
-        src !== defaultSrc ? defaultSrc : undefined
-      );
+    for (const level of ['low', 'high']) {
+      // Full tiles wait until all the small ones are there, and until the camera
+      // stops: putting them on the graphics card makes the zoom stutter
+      if (level === 'high' && (queue.low.length || busy.low || camera.position.z !== targetDist)) return;
+      while (busy[level] < LEVELS[level].parallel && queue[level].length) {
+        const next = queue[level].shift();
+        if (!live[next.key] || !live[next.key][level]) load(level, next);
+      }
     }
   }
 
   function update(now) {
-    if (now - lastUpdateT < UPDATE_MS) { pump(); return; }
+    if (now - lastUpdateT < UPDATE_MS) return;
     lastUpdateT = now;
 
-    const { lat: cLat, lon: cLon } = centreLatLon();
-    const visRadius  = LOAD_RADIUS_DEG;
-    const buffRadius = visRadius;  // buffer already included in LOAD_RADIUS_DEG
+    // Load for the zoom level we are heading to; while the camera is still
+    // further away, keep what is on screen now.
+    const keepDist = Math.max(targetDist, camera.position.z);
+    evict({ low: tilesInView(keepDist, LEVELS.low.keep), high: tilesInView(keepDist, LEVELS.high.keep) });
 
-    // Find all tiles within angular radius — build wanted set
-    const wanted  = new Set();
-    const visible = [];   // tiles closest to centre (load first)
-
-    for (let r = 0; r < rows; r++) {
-      const latR = tileLat[r];
-      // Quick lat pre-filter: skip rows clearly out of range
-      if (Math.abs(latR - cLat) > visRadius + 5) continue;
-
-      for (let c = 0; c < cols; c++) {
-        // Skip tiles hidden under polar caps
-        if (Math.abs(latR) >= LAT_CAP_DEG) continue;
-        const dist = gcDist(cLat, cLon, latR, tileLon[c]);
-        if (dist <= visRadius) {
-          const key = tileKey(r, c);
-          wanted.add(key);
-          if (!state[key]) visible.push({ row: r, col: c, dist });
-        }
-      }
+    // Closest to the centre of the screen load first
+    for (const level of ['low', 'high']) {
+      queue[level] = [...tilesInView(targetDist, LEVELS[level].load).values()]
+        .filter(({ key }) => !live[key] || !live[key][level])
+        .sort((a, b) => b.dot - a.dot);
     }
-
-    evict(wanted);
-
-    // Sort by distance from centre — closest tiles load first
-    visible.sort((a, b) => a.dist - b.dist);
-    loadQueue = visible;
     pump();
   }
 
   function reset() {
-    for (const key of Object.keys(meshes)) {
-      group.remove(meshes[key]);
-      meshes[key].material.dispose();
-      textures[key].dispose();
-    }
-    Object.keys(meshes).forEach(k => delete meshes[k]);
-    Object.keys(textures).forEach(k => delete textures[k]);
-    Object.keys(state).forEach(k => delete state[k]);
-    loadQueue = [];
+    queue.low = [];
+    queue.high = [];
+    evict({ low: new Map(), high: new Map() });
   }
 
   return { group, update, reset };
@@ -1359,6 +1404,7 @@ function buildNearManager() {
 let activeGroup = null;
 let activeName  = null;
 let loadSeq     = 0; // sequence — each new load gets a new number
+let farGroup    = null; // FAR tiles — always in the scene, NEAR is drawn over them
 
 // ═══════════════════════════════════════════════════════════════════════
 // LOADER — progress tracking
@@ -1420,14 +1466,25 @@ const loader = (() => {
   };
 })();
 
+// Put FAR tiles in the scene (no-op if the current ones are already there)
+function showFar() {
+  if (farGroup) return;
+
+  const mySeq = ++loadSeq;
+  const isCancelled = () => mySeq !== loadSeq;
+  loadView('far', isCancelled, (group) => {
+    if (isCancelled()) return;
+    farGroup = group;
+    globeGroup.add(group);
+    if (activeName === 'far') activeGroup = group;
+    loader.farReady();
+  });
+}
+
 function setView(name) {
   if (name === activeName) return;
   activeName = name;
-
-  // Remove previous tile group — keep polar caps and starfield
-  const toRemove = globeGroup.children.filter(c => c !== polarGroup && !c.isStarfield);
-  toRemove.forEach(c => globeGroup.remove(c));
-  activeGroup = null;
+  showFar();
 
   if (name === 'near') {
     // Lazy-init nearManager after applyGridJson has set VIEWS.near.cols/rows
@@ -1440,49 +1497,64 @@ function setView(name) {
       nearManager.reset();
       globeGroup.remove(nearManager.group);
     }
-
-    const mySeq = ++loadSeq;
-    const isCancelled = () => mySeq !== loadSeq;
-
-    loadView(name, isCancelled, (group) => {
-      if (isCancelled()) return;
-      const toRemove2 = globeGroup.children.filter(c => c !== polarGroup && !c.isStarfield);
-      toRemove2.forEach(c => globeGroup.remove(c));
-      globeGroup.remove(group);
-      activeGroup = group;
-      globeGroup.add(group);
-      if (name === 'far') loader.farReady();
-    });
+    activeGroup = farGroup;
   }
 }
 
 
 // ═══════════════════════════════════════════════════════════════════════
-// ZOOM — dwa poziomy
+// ZOOM — one level per step, see ZOOM_LEVELS
 // ═══════════════════════════════════════════════════════════════════════
-let targetDist = ZOOM_DIST[0]; // smoothly animated in render loop
+let targetDist = ZOOM_LEVELS[START_ZOOM].dist; // the camera moves there in the render loop
+
+// Time for one zoom level. The speed is constant to the eye: the height above the
+// globe changes by the same factor (~2.5, as between the levels) in the same time.
+const ZOOM_MS    = 500;
+const ZOOM_SPEED = Math.log(2.5) / ZOOM_MS;
+
+// Move the camera towards targetDist; ms = time since the last frame
+function moveCamera(ms) {
+  if (camera.position.z === targetDist) return;
+  const left = Math.log((targetDist - 1) / (camera.position.z - 1));
+  const step = ZOOM_SPEED * Math.min(ms, 50);   // after a slow frame go on smoothly, do not jump
+  camera.position.z = Math.abs(left) <= step ? targetDist
+                    : 1 + (camera.position.z - 1) * Math.exp(Math.sign(left) * step);
+}
 
 function doZoom(delta) {
   const next = zoomIdx + delta;
-  if (next < 0 || next >= ZOOM_DIST.length) return;
-  zoomIdx    = next;
-  targetDist = ZOOM_DIST[zoomIdx];
-  const viewName = zoomIdx > 0 ? 'near' : 'far';
-  setView(viewName);
+  if (next < 0 || next >= ZOOM_LEVELS.length) return;
+  setZoom(next);
+}
+const zoomIn  = document.getElementById('zoom-in');
+const zoomOut = document.getElementById('zoom-out');
+zoomIn.addEventListener('click', () => doZoom(1));
+zoomOut.addEventListener('click', () => doZoom(-1));
+function setZoom(idx) {
+  zoomIdx    = idx;
+  zoomIn.disabled  = idx === ZOOM_LEVELS.length - 1;
+  zoomOut.disabled = idx === 0;
+  targetDist = ZOOM_LEVELS[zoomIdx].dist;
+  setView(ZOOM_LEVELS[zoomIdx].view);
 }
 window.addEventListener('keydown', e => {
   if (e.key === '+' || e.key === '=') doZoom(1);
   if (e.key === '-' || e.key === '_') doZoom(-1);
 });
-// Mouse wheel scroll
+// Mouse wheel scroll — a trackpad sends a burst of events per gesture,
+// the pause keeps it from jumping over the middle levels
+const WHEEL_PAUSE_MS = 250;
+let lastWheelT = -Infinity;
 canvas.addEventListener('wheel', e => {
   e.preventDefault();
+  if (e.deltaY === 0 || e.timeStamp - lastWheelT < WHEEL_PAUSE_MS) return;
+  lastWheelT = e.timeStamp;
   doZoom(e.deltaY < 0 ? 1 : -1);
 }, { passive: false });
-// Double click — zoom in (if far) or out (if close)
+// Double click — one level in, from the closest one back to the starting level
 canvas.addEventListener('dblclick', e => {
   e.preventDefault();
-  doZoom(zoomIdx === 0 ? 1 : -1);
+  doZoom(zoomIdx < ZOOM_LEVELS.length - 1 ? 1 : START_ZOOM - zoomIdx);
 });
 
 
@@ -1598,7 +1670,7 @@ const SPEED = 0.005; // rotation sensitivity (rad/pixel)
 
 // Mysz
 canvas.addEventListener('mousedown', e => {
-  dragging = true; velX = velY = 0;
+  dragging = true; velX = velY = 0; flight = null;
   lastX = e.clientX; lastY = e.clientY;
 });
 window.addEventListener('mouseup', () => { dragging = false; velX = velY = 0; });
@@ -1608,6 +1680,7 @@ window.addEventListener('mousemove', e => {
   velX = (e.clientY - lastY) * SPEED; // vertical movement  → X rotation (lat)
   globeGroup.rotation.y += velY;
   globeGroup.rotation.x += velX;
+  if (velX || velY) hideMarker();
   lastX = e.clientX; lastY = e.clientY;
   refreshCoords();
 });
@@ -1615,7 +1688,7 @@ window.addEventListener('mousemove', e => {
 // Dotyk (mobile)
 canvas.addEventListener('touchstart', e => {
   if (e.touches.length !== 1) return;
-  dragging = true; velX = velY = 0;
+  dragging = true; velX = velY = 0; flight = null;
   lastX = e.touches[0].clientX; lastY = e.touches[0].clientY;
 }, { passive: true });
 window.addEventListener('touchend', () => { dragging = false; velX = velY = 0; });
@@ -1625,9 +1698,160 @@ window.addEventListener('touchmove', e => {
   velX = (e.touches[0].clientY - lastY) * SPEED;
   globeGroup.rotation.y += velY;
   globeGroup.rotation.x += velX;
+  if (velX || velY) hideMarker();
   lastX = e.touches[0].clientX; lastY = e.touches[0].clientY;
   refreshCoords();
 }, { passive: true });
+
+
+// ═══════════════════════════════════════════════════════════════════════
+// CITY SEARCH — cities.json, written by scripts/export_cities.py
+// ═══════════════════════════════════════════════════════════════════════
+let flight = null;   // rotation the globe is turning to: { x, y, city }, null = none
+
+// Turn the globe to a point (degrees, N and E positive) and zoom in all the way,
+// city names are only on the NEAR tiles
+function flyTo(lat, lon) {
+  const y    = -THREE.MathUtils.degToRad(lon) - Math.PI / 2;
+  const turn = y - globeGroup.rotation.y;
+  velX = velY = 0;
+  hideMarker();
+  flight = {
+    x: THREE.MathUtils.degToRad(lat),
+    y: globeGroup.rotation.y + Math.atan2(Math.sin(turn), Math.cos(turn)),   // the shorter way round
+    city: new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - lat), Math.PI / 2 + THREE.MathUtils.degToRad(lon)),
+  };
+  setZoom(ZOOM_LEVELS.length - 1);
+}
+
+// ── Marker over the city — shown for MARKER_MS or until the map is moved ──
+const MARKER_MS  = 4000;
+const cityMarker = document.getElementById('city-marker');
+let markerCity  = null;   // point on the unit globe, null = hidden
+let markerTimer = 0;
+
+function showMarker(city) {
+  markerCity = city;
+  cityMarker.style.display = 'block';
+  clearTimeout(markerTimer);
+  markerTimer = setTimeout(hideMarker, MARKER_MS);
+}
+
+function hideMarker() {
+  markerCity = null;
+  cityMarker.style.display = 'none';
+  clearTimeout(markerTimer);
+}
+
+// Keep the marker on the city while the globe and the camera finish their move
+function placeMarker() {
+  const p = globeGroup.localToWorld(markerCity.clone()).project(camera);
+  cityMarker.style.left = `${(p.x + 1) / 2 * wrap.clientWidth}px`;
+  cityMarker.style.top  = `${(1 - p.y) / 2 * wrap.clientHeight}px`;
+}
+
+// Text in the form of the city ids — same rules as plain() in scripts/export_cities.py
+const SEARCH_LETTERS = { 'ł': 'l', 'ø': 'o', 'ı': 'i', 'đ': 'd', 'æ': 'ae', 'œ': 'oe', 'ß': 'ss' };
+function plainText(text) {
+  return text.toLowerCase().replace(/[łøıđæœß]/g, c => SEARCH_LETTERS[c])
+             .normalize('NFD').replace(/[^\x00-\x7f]|'/g, '')
+             .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+}
+
+(function initSearch() {
+  const box   = document.getElementById('search');
+  const input = document.getElementById('search-input');
+  const list  = document.getElementById('search-list');
+  let cities  = [];
+  let found   = [];
+  let current = 0;   // index in found
+
+  fetch('cities.json')
+    .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
+    .then(data => { cities = data; if (document.activeElement === input) search(); })
+    .catch(e => { box.style.display = 'none'; console.warn('[cities.json] Not loaded — search is off', e); });
+
+  // 0 = the name starts with the query, 1 = a later word does, 2 = somewhere inside, 3 = no match
+  function rank(id, query) {
+    if (id.startsWith(query)) return 0;
+    if (id.includes('-' + query)) return 1;
+    return id.includes(query) ? 2 : 3;
+  }
+
+  function close() {
+    box.classList.remove('open');
+    input.setAttribute('aria-expanded', 'false');
+    input.removeAttribute('aria-activedescendant');
+  }
+
+  function select(idx) {
+    current = idx;
+    [...list.children].forEach((el, i) => el.setAttribute('aria-selected', i === idx));
+    input.setAttribute('aria-activedescendant', `search-option-${idx}`);
+  }
+
+  function choose(city) {
+    input.value = city.name;
+    input.blur();   // closes the list, gives + and - back to the zoom
+    flyTo(city.lat, city.lon);
+  }
+
+  function search() {
+    close();
+    list.innerHTML = '';
+    found = [];
+    if (!cities.length || !input.value.trim()) return;
+
+    const query = plainText(input.value);
+    if (query) {
+      found = cities.map(city => ({ city, rank: rank(city.id, query) })).filter(m => m.rank < 3)
+                    .sort((a, b) => a.rank - b.rank).map(m => m.city);
+    }
+    found.forEach((city, i) => {
+      const el = document.createElement('div');
+      el.className = 'search-option';
+      el.id = `search-option-${i}`;
+      el.setAttribute('role', 'option');
+      el.textContent = city.name;
+      const note = [city.capital && 'Capital', city.country, city.near && `near ${city.near}`].filter(Boolean).join(' · ');
+      if (note) {
+        const small = document.createElement('small');
+        small.textContent = note;
+        el.appendChild(small);
+      }
+      el.addEventListener('mousemove', () => { if (i !== current) select(i); });
+      el.addEventListener('click', () => choose(city));
+      list.appendChild(el);
+    });
+    if (!found.length) {
+      const el = document.createElement('div');
+      el.className = 'search-empty';
+      el.textContent = 'No city found';
+      list.appendChild(el);
+    }
+    box.classList.add('open');
+    input.setAttribute('aria-expanded', 'true');
+    list.scrollTop = 0;
+    if (found.length) select(0);
+  }
+
+  input.addEventListener('input', search);
+  input.addEventListener('focus', () => { input.select(); search(); });
+  input.addEventListener('blur', close);
+  list.addEventListener('mousedown', e => e.preventDefault());   // keep the focus in the input
+  input.addEventListener('keydown', e => {
+    e.stopPropagation();   // + and - are text here, not zoom
+    if (e.isComposing) return;
+    if (e.key === 'Escape') { input.blur(); return; }
+    if (!found.length || !box.classList.contains('open')) return;
+    if (e.key === 'Enter') { choose(found[current]); return; }
+    const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    select((current + step + found.length) % found.length);
+    list.children[current].scrollIntoView({ block: 'nearest' });
+  });
+})();
 
 
 // ═══════════════════════════════════════════════════════════════════════
@@ -1643,8 +1867,8 @@ function fmtLon(v) {
 }
 
 function refreshCoords() {
-  // Lat: globe X rotation = -lat (rotating up = south facing forward)
-  const lat = -THREE.MathUtils.radToDeg(globeGroup.rotation.x);
+  // Lat: globe X rotation = lat (positive = north pole tilted toward the camera)
+  const lat = THREE.MathUtils.radToDeg(globeGroup.rotation.x);
 
   // Lon: NEGATE rotation.y — geometry has flipped phi axis (phiStart = PI-...),
   // so raw rotation.y is mirrored. Negation compensates for this.
@@ -1659,11 +1883,23 @@ function refreshCoords() {
 // ═══════════════════════════════════════════════════════════════════════
 // RENDER LOOP
 // ═══════════════════════════════════════════════════════════════════════
+let lastFrameT = performance.now();
 function animate() {
   requestAnimationFrame(animate);
+  const now = performance.now();
 
-  // Rotation inertia — applied only when not dragging
-  if (!dragging) {
+  if (flight) {
+    // Turning to a city picked in the search box
+    const dx = flight.x - globeGroup.rotation.x, dy = flight.y - globeGroup.rotation.y;
+    const left  = Math.abs(dx) + Math.abs(dy);
+    const there = left < 1e-5;
+    if (left < 0.02 && markerCity !== flight.city) showMarker(flight.city);   // as good as there
+    globeGroup.rotation.x += there ? dx : dx * 0.09;
+    globeGroup.rotation.y += there ? dy : dy * 0.09;
+    if (there) flight = null;
+    refreshCoords();
+  } else if (!dragging) {
+    // Rotation inertia — applied only when not dragging
     globeGroup.rotation.x += velX;
     globeGroup.rotation.y += velY;
     velX *= DAMP;
@@ -1674,13 +1910,14 @@ function animate() {
   // Clamp X rotation to prevent flipping the globe past the poles
   globeGroup.rotation.x = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, globeGroup.rotation.x));
 
-  // Smooth camera lerp toward target distance
-  camera.position.z += (targetDist - camera.position.z) * 0.09;
+  moveCamera(now - lastFrameT);
+  lastFrameT = now;
 
   // Update NEAR tile manager when active (throttled internally)
-  if (nearManager && activeName === 'near') nearManager.update(performance.now());
+  if (nearManager && activeName === 'near') nearManager.update(now);
 
   renderer.render(scene, camera);
+  if (markerCity) placeMarker();
 }
 
 
@@ -1691,32 +1928,7 @@ function animate() {
 // ═══════════════════════════════════════════════════════════════════════
 loadPolarCaps();
 
-// Apply ?lang=avalon from URL if present and valid
-(function applyUrlLang() {
-  const id = new URLSearchParams(location.search).get('lang');
-  if (id) {
-    // URL param present — use specified language if valid, otherwise keep default
-    const match = LANGUAGES.find(l => l.id === id);
-    if (match) {
-      activeLang = match;
-      VIEWS.far.dir  = `tiles/${match.id}/far`;
-      VIEWS.near.dir = `tiles/${match.id}/near`;
-      langUpdateUI();
-      legendBtn.textContent = t('legend_btn');
-      if (legendImg) {
-        legendImg.onerror = () => { legendImg.onerror = null; legendImg.src = 'legend.png'; if (legendVisible) legendImg.style.display = ''; };
-        legendImg.onload  = () => { if (legendVisible) legendImg.style.display = ''; };
-        legendImg.src = `${match.id}_legend.png`;
-      }
-    }
-  } else {
-    // No URL param — sync dirs to default language
-    VIEWS.far.dir  = `tiles/${activeLang.id}/far`;
-    VIEWS.near.dir = `tiles/${activeLang.id}/near`;
-  }
-})();
-
-setView('far');
+setView(ZOOM_LEVELS[zoomIdx].view);
 animate();
 </script>
 </body>
