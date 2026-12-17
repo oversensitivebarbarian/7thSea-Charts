@@ -17,10 +17,12 @@ jobs:
         run: |
           mkdir deploy
           cp index.html deploy/
-          cp i18n.json deploy/
           cp grid.json deploy/
-          cp legend.png deploy/
-          cp sarmatia_legend.png deploy/
+          cp cities.json deploy/
+          cp city_marker.png deploy/
+          cp info.html deploy/
+          cp info_frame.png deploy/
+          cp info_frame_fill.webp deploy/
           cp -r tiles/ deploy/
 
       - name: Deploy to gh-pages

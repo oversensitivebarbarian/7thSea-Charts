@@ -66,6 +66,11 @@
   gen_polar_tiles.py  — polar tile generator (gnomonic projection)
   tiles/far/          — 32 FAR equirectangular tiles
   tiles/near/         — NEAR equirectangular tiles (count from grid.json)
+  cities.json         — cities for the search box (scripts/export_cities.py)
+  city_marker.png     — marker over the city picked in the search box
+  info.html           — text of the information window
+  info_frame.png      — frame of the information window (lines)
+  info_frame_fill.webp — shape of that frame, for the paper under the lines
   tiles/polar_n.webp  — north polar cap (gnomonic, 2048×2048)
   tiles/polar_s.webp  — south polar cap (gnomonic, 2048×2048)
 
@@ -133,15 +138,71 @@ canvas#c:active{cursor:grabbing;}
   pointer-events:none;backdrop-filter:blur(6px);white-space:nowrap;
 }
 
-/* ── Legend toggle button (bottom right, above zoom badge) ── */
-#legend-btn{
+/* ── Information button (bottom right, above zoom badge) ── */
+#info-btn{
   position:absolute;bottom:48px;right:16px;z-index:9;
-  background:var(--panel);border:1px solid var(--border);border-radius:20px;
-  padding:4px 14px;font-size:.65rem;letter-spacing:.14em;text-transform:uppercase;
-  color:var(--txt);font-family:'Cinzel',serif;
-  cursor:pointer;backdrop-filter:blur(6px);white-space:nowrap;
+  width:34px;height:34px;border-radius:50%;
+  font:italic 700 1.15rem/1 Georgia,serif;
 }
-#legend-btn:hover{ border-color:var(--gold-d);color:var(--gold); }
+#info-btn,#info-close{
+  background:var(--panel);border:1px solid var(--border);color:var(--txt);
+  cursor:pointer;backdrop-filter:blur(6px);
+}
+#info-btn:hover,#info-close:hover{ border-color:var(--gold-d);color:var(--gold); }
+
+/* ── Information window ── */
+#info{
+  --paper:#d9ba7c;      /* browns of the map */
+  --line:#4a3214;
+  --link:#7a2e0c;
+  position:fixed;inset:0;margin:auto;
+  width:min(860px,94vw,100vh);aspect-ratio:2371/2247;   /* size of info_frame.png */
+  max-width:none;max-height:none;
+  background:none;border:none;overflow:visible;
+  color:var(--line);
+}
+#info::backdrop{ background:rgba(0,0,0,.45); }
+#info-paper,#info-lines{ position:absolute;inset:0; }
+#info-paper{
+  background:var(--paper);
+  -webkit-mask:url(info_frame_fill.webp) center/100% 100% no-repeat;
+  mask:url(info_frame_fill.webp) center/100% 100% no-repeat;
+}
+#info-lines{
+  background:var(--line);
+  -webkit-mask:url(info_frame.png) center/100% 100% no-repeat;
+  mask:url(info_frame.png) center/100% 100% no-repeat;
+}
+#info-text{
+  position:absolute;left:29%;right:23.5%;top:41%;bottom:19%;   /* the empty part of the cloth */
+  overflow-y:auto;outline:none;
+  font:1rem/1.5 Georgia,serif;
+  -webkit-user-select:text;user-select:text;
+  scrollbar-width:none;   /* #info-bar instead: many systems hide their own scrollbars */
+}
+#info-text::-webkit-scrollbar{ display:none; }
+#info-bar{
+  position:absolute;right:20%;width:16px;top:41%;bottom:19%;
+  touch-action:none;cursor:pointer;
+}
+#info-bar::before{   /* track */
+  content:'';position:absolute;left:7px;width:2px;top:0;bottom:0;
+  background:var(--line);opacity:.35;
+}
+#info-thumb{
+  position:absolute;left:4px;width:8px;border-radius:4px;background:var(--line);
+}
+#info-text h2{ font:700 1.15rem/1.3 'Cinzel',serif;margin-bottom:.4em; }
+#info-text p{ margin-bottom:.9em; }
+#info-text a{ color:var(--link); }
+#info-close{
+  position:absolute;left:89%;top:22%;transform:translate(-50%,-50%);
+  width:34px;height:34px;border-radius:50%;font:1.3rem/1 Georgia,serif;
+}
+@media (max-width:600px){
+  #info{ width:min(115vw,100vh);left:50%;right:auto;transform:translateX(-50%); }   /* only the ornaments go off the screen */
+  #info-text{ font-size:.85rem; }
+}
 
 /* ── Zoom badge (bottom right) ── */
 #badge-zoom{
@@ -150,35 +211,45 @@ canvas#c:active{cursor:grabbing;}
   padding:3px 11px;font-size:.63rem;letter-spacing:.1em;pointer-events:none;
 }
 
-/* ── Language selector (top right) ── */
-#lang-wrap{
-  position:absolute;top:12px;right:16px;z-index:8;
+/* ── City search (top right) ── */
+#search{
+  position:absolute;top:12px;right:16px;z-index:10;
+  width:min(240px,calc(100vw - 32px));
 }
-#lang-btn{
+#search-input{
+  width:100%;
   background:var(--panel);border:1px solid var(--border);border-radius:20px;
-  padding:4px 14px;font-size:.65rem;letter-spacing:.14em;text-transform:uppercase;
+  padding:6px 16px;font-size:.75rem;letter-spacing:.06em;
   color:var(--txt);font-family:'Cinzel',serif;
-  cursor:pointer;backdrop-filter:blur(6px);white-space:nowrap;
-  display:flex;align-items:center;gap:8px;
+  backdrop-filter:blur(6px);outline:none;
+  -webkit-user-select:text;user-select:text;
 }
-#lang-btn:hover{ border-color:var(--gold-d);color:var(--gold); }
-#lang-btn::after{ content:'▾';font-size:.6rem;opacity:.7; }
-#lang-dropdown{
+#search-input::placeholder{ color:var(--txt);opacity:.6; }
+#search-input:hover,#search-input:focus{ border-color:var(--gold-d); }
+#search-list{
   display:none;
-  position:absolute;top:calc(100% + 6px);right:0;
+  position:absolute;top:calc(100% + 6px);left:0;right:0;
+  max-height:min(320px,60vh);overflow-y:auto;
   background:var(--panel);border:1px solid var(--border);border-radius:8px;
-  overflow:hidden;backdrop-filter:blur(8px);
-  min-width:140px;
+  backdrop-filter:blur(8px);
 }
-#lang-wrap.open #lang-dropdown{ display:block; }
-.lang-option{
-  display:block;width:100%;text-align:left;
-  padding:7px 16px;font-size:.65rem;letter-spacing:.12em;text-transform:uppercase;
-  color:var(--txt);font-family:'Cinzel',serif;background:none;border:none;
-  cursor:pointer;white-space:nowrap;
+#search.open #search-list{ display:block; }
+.search-option,.search-empty{ padding:7px 16px;font-size:.75rem;letter-spacing:.04em; }
+.search-option{ cursor:pointer; }
+.search-option[aria-selected="true"]{ background:rgba(232,184,48,.12);color:var(--gold); }
+.search-option small{ display:block;font-size:.62rem;opacity:.7; }
+.search-empty{ opacity:.6; }
+
+/* ── Marker over the city picked in the search box ── */
+#city-marker{
+  display:none;
+  position:absolute;width:62px;height:57px;margin:-28.5px 0 0 -31px;   /* left/top = its centre */
+  z-index:3;pointer-events:none;
+  -webkit-mask:url(city_marker.png) center/100% 100% no-repeat;
+  mask:url(city_marker.png) center/100% 100% no-repeat;
+  animation:marker-pulse .5s ease-in-out infinite alternate;
 }
-.lang-option:hover{ background:rgba(232,184,48,.12);color:var(--gold); }
-.lang-option.active{ color:var(--gold);font-weight:600; }
+@keyframes marker-pulse{ from{background:#6b0000} to{background:#ff4040} }
 
 /* ── Debug mode ── */
 #dbg-tooltip{
@@ -262,10 +333,15 @@ canvas#c:active{cursor:grabbing;}
     color:rgba(255,255,255,0.7);font:13px/1 monospace;pointer-events:none;
     text-shadow:0 1px 3px #000;letter-spacing:.04em;"></div>
 
-  <!-- Language selector — top right -->
-  <div id="lang-wrap">
-    <button id="lang-btn" aria-haspopup="listbox">Théah</button>
-    <div id="lang-dropdown" role="listbox"></div>
+  <!-- Marker over the city picked in the search box -->
+  <div id="city-marker"></div>
+
+  <!-- City search — top right -->
+  <div id="search">
+    <input id="search-input" type="text" placeholder="Search city…" aria-label="Search city"
+           role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="search-list"
+           autocomplete="off" autocapitalize="off" spellcheck="false">
+    <div id="search-list" role="listbox" aria-label="Cities"></div>
   </div>
 
   <!-- Loading screen — disappears after all tiles and polar caps are loaded -->
@@ -287,15 +363,14 @@ canvas#c:active{cursor:grabbing;}
   <!-- Debug mode tooltip -->
   <div id="dbg-tooltip"></div>
 
-  <!-- Legend image — bottom right corner, hidden by default -->
-  <img id="legend" src="legend.png"
-       style="position:absolute;bottom:90px;right:48px;z-index:8;
-              max-width:260px;max-height:40vh;
-              pointer-events:none;display:none;"
-       onerror="this.style.display='none'"
-       alt="Legenda">
-  <!-- Legend toggle button -->
-  <button id="legend-btn">Legenda</button>
+  <!-- Information button and window -->
+  <button id="info-btn" aria-label="Information" aria-haspopup="dialog">i</button>
+  <dialog id="info" aria-label="Information">
+    <div id="info-paper"><div id="info-lines"></div></div>
+    <div id="info-text" tabindex="0"></div>
+    <div id="info-bar" aria-hidden="true"><div id="info-thumb"></div></div>
+    <button id="info-close" aria-label="Close">×</button>
+  </dialog>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
@@ -771,138 +846,77 @@ const VIEWS = {
   },
 };
 
-// ═══════════════════════════════════════════════════════════════════════
-// LANGUAGE SYSTEM
-// ═══════════════════════════════════════════════════════════════════════
-//
-// Each language entry:
-//   id    — subdirectory name under tiles/  (e.g. "avalon" → tiles/avalon/near/)
-//           If a tile is missing, falls back to tiles/near/ automatically.
-//   label — display name in the UI
-//   tiles — true if tiles/<id>/ exists; false = use the default tiles/near/
-//           and tiles/far/ straight away, without asking the server first
-//
-// To add a new language: append an entry to LANGUAGES. That's it.
-// After adding its first translated tile, set tiles: true.
-// ═══════════════════════════════════════════════════════════════════════
-const LANGUAGES = [
-  { id: 'avalon',   label: 'Avalon',   tiles: false },
-  { id: 'sarmatia', label: 'Sarmatia', tiles: false },
-];
+// ── Information window — text from info.html ─────────────────────────
+(function initInfo() {
+  const win  = document.getElementById('info');
+  const text = document.getElementById('info-text');
+  let ready  = null;   // promise: text and frame loaded, on the first opening
 
-let activeLang = LANGUAGES[0];   // currently selected language (default: first in list)
-
-// Point VIEWS at the tiles of a language. Returns false if nothing changed.
-function setTileDirs(lang) {
-  const base = lang.tiles ? `tiles/${lang.id}` : 'tiles';
-  if (VIEWS.far.dir === `${base}/far`) return false;
-  VIEWS.near.dir = `${base}/near`;
-  VIEWS.far.dir  = `${base}/far`;
-  return true;
-}
-
-// Apply a language: update VIEWS dirs, flush caches, reload current view.
-function setLang(lang) {
-  if (lang.id === activeLang.id) return;
-  activeLang = lang;
-
-  const tilesChanged = setTileDirs(lang);
-
-  console.log(`[lang] "${lang.label}"  near→${VIEWS.near.dir}  far→${VIEWS.far.dir}`);
-
-  // Swap legend image — falls back to legend.png if lang-specific one missing
-  const legendEl = document.getElementById('legend');
-  if (legendEl) {
-    const langSrc = `${lang.id}_legend.png`;
-    const fallback = 'legend.png';
-    legendEl.onerror = () => { legendEl.onerror = null; legendEl.src = fallback; if (legendVisible) legendEl.style.display = ''; };
-    legendEl.onload  = () => { if (legendVisible) legendEl.style.display = ''; };
-    legendEl.src = langSrc;
-  }
-
-  if (tilesChanged) {
-    // Flush FAR cache so it reloads from the new dir
-    delete groupCache['far'];
-
-    // Rebuild nearManager so it snapshots the new dir
-    if (nearManager) {
-      nearManager.reset();
-      globeGroup.remove(nearManager.group);
-      nearManager = null;
-    }
-
-    // Force reload of the active view
-    const prev = activeName;
-    activeName = null;
-    setView(prev);
-  }
-
-  // Update UI
-  langUpdateUI();
-  legendBtn.textContent = t('legend_btn');
-}
-
-// ── Language UI ──────────────────────────────────────────────────────
-const langWrap     = document.getElementById('lang-wrap');
-const langBtn      = document.getElementById('lang-btn');
-const langDropdown = document.getElementById('lang-dropdown');
-
-function langUpdateUI() {
-  langBtn.childNodes[0].textContent = activeLang.label;
-  langDropdown.innerHTML = '';
-  LANGUAGES.forEach(lang => {
-    const isActive = lang.id === activeLang.id;
-    const btn = document.createElement('button');
-    btn.className = 'lang-option' + (isActive ? ' active' : '');
-    btn.textContent = lang.label;
-    btn.addEventListener('click', () => {
-      langWrap.classList.remove('open');
-      if (!isActive) setLang(lang);
+  function loadImage(src) {
+    return new Promise(done => {
+      const img = new Image();
+      img.onload = img.onerror = done;
+      img.src = src;
     });
-    langDropdown.appendChild(btn);
+  }
+
+  async function load() {
+    const [html] = await Promise.all([
+      fetch('info.html').then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.text(); }),
+      loadImage('info_frame.png'),
+      loadImage('info_frame_fill.webp'),
+    ]);
+    text.innerHTML = html;
+    text.querySelectorAll('a[href]').forEach(a => { a.target = '_blank'; a.rel = 'noopener'; });
+  }
+
+  document.getElementById('info-btn').addEventListener('click', async () => {
+    try {
+      await (ready = ready || load());
+    } catch (e) {
+      ready = null;   // try again on the next click
+      console.warn('[info.html] Not loaded', e);
+      text.textContent = 'The text could not be loaded.';
+    }
+    if (win.open) return;
+    win.showModal();
+    text.scrollTop = 0;
+    refreshBar();
+    text.focus();
   });
-}
 
-// ── i18n — loaded from i18n.json ────────────────────────────────────
-let I18N = {};
-(function loadI18n() {
-  try {
-    const xhr = new XMLHttpRequest();
-    xhr.open('GET', 'i18n.json', false);
-    xhr.send();
-    if (xhr.status === 200) I18N = JSON.parse(xhr.responseText);
-  } catch(e) { console.warn('[i18n] Not loaded', e); }
+  // Scrollbar — shown only when the text does not fit in the frame
+  const bar   = document.getElementById('info-bar');
+  const thumb = document.getElementById('info-thumb');
+  let grabY   = 0;   // where the thumb is held, px from its top
+
+  function refreshBar() {
+    const over = text.scrollHeight - text.clientHeight;
+    bar.style.display = over > 1 ? '' : 'none';
+    if (over <= 1) return;
+    const height = Math.max(24, bar.clientHeight * text.clientHeight / text.scrollHeight);
+    thumb.style.height = `${height}px`;
+    thumb.style.top    = `${(bar.clientHeight - height) * text.scrollTop / over}px`;
+  }
+  function dragBar(e) {
+    const y = e.clientY - bar.getBoundingClientRect().top - grabY;
+    text.scrollTop = y / (bar.clientHeight - thumb.offsetHeight) * (text.scrollHeight - text.clientHeight);
+    refreshBar();
+  }
+  text.addEventListener('scroll', refreshBar);
+  new ResizeObserver(refreshBar).observe(text);   // also fires when the window opens
+  bar.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    const onThumb = e.target === thumb;
+    grabY = onThumb ? e.clientY - thumb.getBoundingClientRect().top : thumb.offsetHeight / 2;
+    bar.setPointerCapture(e.pointerId);
+    dragBar(e);
+  });
+  bar.addEventListener('pointermove', e => { if (bar.hasPointerCapture(e.pointerId)) dragBar(e); });
+
+  document.getElementById('info-close').addEventListener('click', () => win.close());
+  win.addEventListener('keydown', e => e.stopPropagation());   // no map zoom under the window
 })();
-
-function t(key) {
-  const lang = I18N[activeLang.id];
-  return (lang && lang[key]) || key;
-}
-
-// ── Legend toggle ────────────────────────────────────────────────────
-const legendBtn = document.getElementById('legend-btn');
-const legendImg = document.getElementById('legend');
-let legendVisible = false;
-legendBtn.addEventListener('click', () => {
-  legendVisible = !legendVisible;
-  legendImg.style.display = legendVisible ? '' : 'none';
-});
-legendBtn.textContent = t('legend_btn');
-
-// Toggle dropdown open/close
-langBtn.addEventListener('click', (e) => {
-  e.stopPropagation();
-  const opening = !langWrap.classList.contains('open');
-  langWrap.classList.toggle('open');
-  if (opening) langUpdateUI();   // refresh availability on open
-});
-
-// Close on outside click
-document.addEventListener('click', () => langWrap.classList.remove('open'));
-langDropdown.addEventListener('click', e => e.stopPropagation());
-
-// Initial UI render
-langUpdateUI();
 
 // Polar tile paths (gnomonic projection)
 const POLAR_TILES = {
@@ -968,16 +982,7 @@ const groupCache = {};  // cache: name → THREE.Group (unchanged)
 const maxAniso   = renderer.capabilities.getMaxAnisotropy();
 
 // ── Helper: load texture from URL or use fallback canvas ──
-// If fallbackSrc is provided and src fails to load, tries fallbackSrc first
-// before falling back to the canvas fallbackFn. Used for language tiles:
-// if tiles/avalon/near/X.webp is missing, loads tiles/near/X.webp instead.
-const missingSrc = new Set();   // URLs that already failed — skip them next time
-
-function loadTexture(src, fallbackFn, onDone, fallbackSrc) {
-  if (fallbackSrc && missingSrc.has(src)) {
-    loadTexture(fallbackSrc, fallbackFn, onDone);
-    return;
-  }
+function loadTexture(src, fallbackFn, onDone) {
   const img = new Image();
   img.onload = () => {
     const tex = new THREE.Texture(img);
@@ -990,16 +995,10 @@ function loadTexture(src, fallbackFn, onDone, fallbackSrc) {
     onDone(tex);
   };
   img.onerror = () => {
-    if (fallbackSrc && fallbackSrc !== src) {
-      missingSrc.add(src);
-      // Try the default-language tile before giving up
-      loadTexture(fallbackSrc, fallbackFn, onDone);
-    } else {
-      const cv  = fallbackFn();
-      const tex = new THREE.CanvasTexture(cv);
-      tex.anisotropy = maxAniso;
-      onDone(tex);
-    }
+    const cv  = fallbackFn();
+    const tex = new THREE.CanvasTexture(cv);
+    tex.anisotropy = maxAniso;
+    onDone(tex);
   };
   img.src = src;
 }
@@ -1167,8 +1166,7 @@ function loadView(name, isCancelled, onDone) {
   }
 
   function loadOne({ row, col }) {
-    const src        = `${cfg.dir}/${row}_${col}.webp`;
-    const defaultSrc = `tiles/${name}/${row}_${col}.webp`;  // default-lang fallback
+    const src = `${cfg.dir}/${row}_${col}.webp`;
     loadTexture(src,
       () => makeTileFallback(col, row, cfg.cols, cfg.rows, cfg.diagColor),
       (tex) => {
@@ -1190,8 +1188,7 @@ function loadView(name, isCancelled, onDone) {
         }
         pump();
         if (completed === needed) finish();
-      },
-      src !== defaultSrc ? defaultSrc : undefined
+      }
     );
   }
 
@@ -1304,8 +1301,7 @@ function buildNearManager() {
       if (state[key]) continue;
       state[key] = 'loading';
       inFlight++;
-      const src        = `${dir}/${key}.webp`;
-      const defaultSrc = `tiles/near/${key}.webp`;   // default-lang fallback
+      const src = `${dir}/${key}.webp`;
       loadTexture(src,
         () => makeTileFallback(col, row, cols, rows),
         (tex) => {
@@ -1329,8 +1325,7 @@ function buildNearManager() {
             state[key] = 'error';
           }
           pump();
-        },
-        src !== defaultSrc ? defaultSrc : undefined
+        }
       );
     }
   }
@@ -1436,16 +1431,12 @@ const loader = (() => {
 
 // Put FAR tiles in the scene (no-op if the current ones are already there)
 function showFar() {
-  if (farGroup && farGroup === groupCache['far']) return;
+  if (farGroup) return;
 
   const mySeq = ++loadSeq;
   const isCancelled = () => mySeq !== loadSeq;
   loadView('far', isCancelled, (group) => {
     if (isCancelled()) return;
-    if (farGroup) {   // previous language
-      globeGroup.remove(farGroup);
-      farGroup.children.forEach(m => { m.geometry.dispose(); m.material.map.dispose(); m.material.dispose(); });
-    }
     farGroup = group;
     globeGroup.add(group);
     if (activeName === 'far') activeGroup = group;
@@ -1482,7 +1473,10 @@ let targetDist = ZOOM_LEVELS[START_ZOOM].dist; // smoothly animated in render lo
 function doZoom(delta) {
   const next = zoomIdx + delta;
   if (next < 0 || next >= ZOOM_LEVELS.length) return;
-  zoomIdx    = next;
+  setZoom(next);
+}
+function setZoom(idx) {
+  zoomIdx    = idx;
   targetDist = ZOOM_LEVELS[zoomIdx].dist;
   setView(ZOOM_LEVELS[zoomIdx].view);
 }
@@ -1619,7 +1613,7 @@ const SPEED = 0.005; // rotation sensitivity (rad/pixel)
 
 // Mysz
 canvas.addEventListener('mousedown', e => {
-  dragging = true; velX = velY = 0;
+  dragging = true; velX = velY = 0; flight = null;
   lastX = e.clientX; lastY = e.clientY;
 });
 window.addEventListener('mouseup', () => { dragging = false; velX = velY = 0; });
@@ -1629,6 +1623,7 @@ window.addEventListener('mousemove', e => {
   velX = (e.clientY - lastY) * SPEED; // vertical movement  → X rotation (lat)
   globeGroup.rotation.y += velY;
   globeGroup.rotation.x += velX;
+  if (velX || velY) hideMarker();
   lastX = e.clientX; lastY = e.clientY;
   refreshCoords();
 });
@@ -1636,7 +1631,7 @@ window.addEventListener('mousemove', e => {
 // Dotyk (mobile)
 canvas.addEventListener('touchstart', e => {
   if (e.touches.length !== 1) return;
-  dragging = true; velX = velY = 0;
+  dragging = true; velX = velY = 0; flight = null;
   lastX = e.touches[0].clientX; lastY = e.touches[0].clientY;
 }, { passive: true });
 window.addEventListener('touchend', () => { dragging = false; velX = velY = 0; });
@@ -1646,9 +1641,160 @@ window.addEventListener('touchmove', e => {
   velX = (e.touches[0].clientY - lastY) * SPEED;
   globeGroup.rotation.y += velY;
   globeGroup.rotation.x += velX;
+  if (velX || velY) hideMarker();
   lastX = e.touches[0].clientX; lastY = e.touches[0].clientY;
   refreshCoords();
 }, { passive: true });
+
+
+// ═══════════════════════════════════════════════════════════════════════
+// CITY SEARCH — cities.json, written by scripts/export_cities.py
+// ═══════════════════════════════════════════════════════════════════════
+let flight = null;   // rotation the globe is turning to: { x, y, city }, null = none
+
+// Turn the globe to a point (degrees, N and E positive) and zoom in all the way,
+// city names are only on the NEAR tiles
+function flyTo(lat, lon) {
+  const y    = -THREE.MathUtils.degToRad(lon) - Math.PI / 2;
+  const turn = y - globeGroup.rotation.y;
+  velX = velY = 0;
+  hideMarker();
+  flight = {
+    x: THREE.MathUtils.degToRad(lat),
+    y: globeGroup.rotation.y + Math.atan2(Math.sin(turn), Math.cos(turn)),   // the shorter way round
+    city: new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - lat), Math.PI / 2 + THREE.MathUtils.degToRad(lon)),
+  };
+  setZoom(ZOOM_LEVELS.length - 1);
+}
+
+// ── Marker over the city — shown for MARKER_MS or until the map is moved ──
+const MARKER_MS  = 4000;
+const cityMarker = document.getElementById('city-marker');
+let markerCity  = null;   // point on the unit globe, null = hidden
+let markerTimer = 0;
+
+function showMarker(city) {
+  markerCity = city;
+  cityMarker.style.display = 'block';
+  clearTimeout(markerTimer);
+  markerTimer = setTimeout(hideMarker, MARKER_MS);
+}
+
+function hideMarker() {
+  markerCity = null;
+  cityMarker.style.display = 'none';
+  clearTimeout(markerTimer);
+}
+
+// Keep the marker on the city while the globe and the camera finish their move
+function placeMarker() {
+  const p = globeGroup.localToWorld(markerCity.clone()).project(camera);
+  cityMarker.style.left = `${(p.x + 1) / 2 * wrap.clientWidth}px`;
+  cityMarker.style.top  = `${(1 - p.y) / 2 * wrap.clientHeight}px`;
+}
+
+// Text in the form of the city ids — same rules as plain() in scripts/export_cities.py
+const SEARCH_LETTERS = { 'ł': 'l', 'ø': 'o', 'ı': 'i', 'đ': 'd', 'æ': 'ae', 'œ': 'oe', 'ß': 'ss' };
+function plainText(text) {
+  return text.toLowerCase().replace(/[łøıđæœß]/g, c => SEARCH_LETTERS[c])
+             .normalize('NFD').replace(/[^\x00-\x7f]|'/g, '')
+             .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+}
+
+(function initSearch() {
+  const box   = document.getElementById('search');
+  const input = document.getElementById('search-input');
+  const list  = document.getElementById('search-list');
+  let cities  = [];
+  let found   = [];
+  let current = 0;   // index in found
+
+  fetch('cities.json')
+    .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
+    .then(data => { cities = data; if (document.activeElement === input) search(); })
+    .catch(e => { box.style.display = 'none'; console.warn('[cities.json] Not loaded — search is off', e); });
+
+  // 0 = the name starts with the query, 1 = a later word does, 2 = somewhere inside, 3 = no match
+  function rank(id, query) {
+    if (id.startsWith(query)) return 0;
+    if (id.includes('-' + query)) return 1;
+    return id.includes(query) ? 2 : 3;
+  }
+
+  function close() {
+    box.classList.remove('open');
+    input.setAttribute('aria-expanded', 'false');
+    input.removeAttribute('aria-activedescendant');
+  }
+
+  function select(idx) {
+    current = idx;
+    [...list.children].forEach((el, i) => el.setAttribute('aria-selected', i === idx));
+    input.setAttribute('aria-activedescendant', `search-option-${idx}`);
+  }
+
+  function choose(city) {
+    input.value = city.name;
+    input.blur();   // closes the list, gives + and - back to the zoom
+    flyTo(city.lat, city.lon);
+  }
+
+  function search() {
+    close();
+    list.innerHTML = '';
+    found = [];
+    if (!cities.length || !input.value.trim()) return;
+
+    const query = plainText(input.value);
+    if (query) {
+      found = cities.map(city => ({ city, rank: rank(city.id, query) })).filter(m => m.rank < 3)
+                    .sort((a, b) => a.rank - b.rank).map(m => m.city);
+    }
+    found.forEach((city, i) => {
+      const el = document.createElement('div');
+      el.className = 'search-option';
+      el.id = `search-option-${i}`;
+      el.setAttribute('role', 'option');
+      el.textContent = city.name;
+      const note = [city.capital && 'Capital', city.country, city.near && `near ${city.near}`].filter(Boolean).join(' · ');
+      if (note) {
+        const small = document.createElement('small');
+        small.textContent = note;
+        el.appendChild(small);
+      }
+      el.addEventListener('mousemove', () => { if (i !== current) select(i); });
+      el.addEventListener('click', () => choose(city));
+      list.appendChild(el);
+    });
+    if (!found.length) {
+      const el = document.createElement('div');
+      el.className = 'search-empty';
+      el.textContent = 'No city found';
+      list.appendChild(el);
+    }
+    box.classList.add('open');
+    input.setAttribute('aria-expanded', 'true');
+    list.scrollTop = 0;
+    if (found.length) select(0);
+  }
+
+  input.addEventListener('input', search);
+  input.addEventListener('focus', () => { input.select(); search(); });
+  input.addEventListener('blur', close);
+  list.addEventListener('mousedown', e => e.preventDefault());   // keep the focus in the input
+  input.addEventListener('keydown', e => {
+    e.stopPropagation();   // + and - are text here, not zoom
+    if (e.isComposing) return;
+    if (e.key === 'Escape') { input.blur(); return; }
+    if (!found.length || !box.classList.contains('open')) return;
+    if (e.key === 'Enter') { choose(found[current]); return; }
+    const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    select((current + step + found.length) % found.length);
+    list.children[current].scrollIntoView({ block: 'nearest' });
+  });
+})();
 
 
 // ═══════════════════════════════════════════════════════════════════════
@@ -1664,8 +1810,8 @@ function fmtLon(v) {
 }
 
 function refreshCoords() {
-  // Lat: globe X rotation = -lat (rotating up = south facing forward)
-  const lat = -THREE.MathUtils.radToDeg(globeGroup.rotation.x);
+  // Lat: globe X rotation = lat (positive = north pole tilted toward the camera)
+  const lat = THREE.MathUtils.radToDeg(globeGroup.rotation.x);
 
   // Lon: NEGATE rotation.y — geometry has flipped phi axis (phiStart = PI-...),
   // so raw rotation.y is mirrored. Negation compensates for this.
@@ -1683,8 +1829,18 @@ function refreshCoords() {
 function animate() {
   requestAnimationFrame(animate);
 
-  // Rotation inertia — applied only when not dragging
-  if (!dragging) {
+  if (flight) {
+    // Turning to a city picked in the search box
+    const dx = flight.x - globeGroup.rotation.x, dy = flight.y - globeGroup.rotation.y;
+    const left  = Math.abs(dx) + Math.abs(dy);
+    const there = left < 1e-5;
+    if (left < 0.02 && markerCity !== flight.city) showMarker(flight.city);   // as good as there
+    globeGroup.rotation.x += there ? dx : dx * 0.09;
+    globeGroup.rotation.y += there ? dy : dy * 0.09;
+    if (there) flight = null;
+    refreshCoords();
+  } else if (!dragging) {
+    // Rotation inertia — applied only when not dragging
     globeGroup.rotation.x += velX;
     globeGroup.rotation.y += velY;
     velX *= DAMP;
@@ -1702,6 +1858,7 @@ function animate() {
   if (nearManager && activeName === 'near') nearManager.update(performance.now());
 
   renderer.render(scene, camera);
+  if (markerCity) placeMarker();
 }
 
 
@@ -1711,29 +1868,6 @@ function animate() {
 // START
 // ═══════════════════════════════════════════════════════════════════════
 loadPolarCaps();
-
-// Apply ?lang=avalon from URL if present and valid
-(function applyUrlLang() {
-  const id = new URLSearchParams(location.search).get('lang');
-  if (id) {
-    // URL param present — use specified language if valid, otherwise keep default
-    const match = LANGUAGES.find(l => l.id === id);
-    if (match) {
-      activeLang = match;
-      setTileDirs(match);
-      langUpdateUI();
-      legendBtn.textContent = t('legend_btn');
-      if (legendImg) {
-        legendImg.onerror = () => { legendImg.onerror = null; legendImg.src = 'legend.png'; if (legendVisible) legendImg.style.display = ''; };
-        legendImg.onload  = () => { if (legendVisible) legendImg.style.display = ''; };
-        legendImg.src = `${match.id}_legend.png`;
-      }
-    }
-  } else {
-    // No URL param — sync dirs to default language
-    setTileDirs(activeLang);
-  }
-})();
 
 setView(ZOOM_LEVELS[zoomIdx].view);
 animate();
