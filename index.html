@@ -202,7 +202,8 @@ canvas#c:active{cursor:grabbing;}
 #info-text a{ color:var(--link); }
 #info-close{
   position:absolute;left:89%;top:22%;transform:translate(-50%,-50%);
-  width:34px;height:34px;border-radius:50%;font:1.3rem/1 Georgia,serif;
+  width:34px;height:34px;border-radius:50%;
+  display:flex;align-items:center;justify-content:center;
 }
 @media (max-width:600px){
   #info{ width:min(115vw,100vh);left:50%;right:auto;transform:translateX(-50%); }   /* only the ornaments go off the screen */
@@ -378,7 +379,11 @@ canvas#c:active{cursor:grabbing;}
     <div id="info-paper"><div id="info-lines"></div></div>
     <div id="info-text" tabindex="0"></div>
     <div id="info-bar" aria-hidden="true"><div id="info-thumb"></div></div>
-    <button id="info-close" aria-label="Close">×</button>
+    <button id="info-close" aria-label="Close">
+      <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+        <path d="M1 1L11 11M11 1L1 11" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+      </svg>
+    </button>
   </dialog>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
