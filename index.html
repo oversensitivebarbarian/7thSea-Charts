@@ -163,13 +163,15 @@ canvas#c:active{cursor:grabbing;}
   --line:#4a3214;
   --link:#7a2e0c;
   position:fixed;inset:0;margin:auto;
-  width:min(860px,94vw,100vh);
-  width:min(860px,94vw,100dvh);
-  aspect-ratio:2371/2247;   /* size of info_frame.png */
+  --vh:100vh;           /* 100dvh where supported, see below */
+  --w:min(860px,94vw,var(--vh));
+  width:var(--w);
+  height:calc(var(--w) * 2247 / 2371);   /* size of info_frame.png; not aspect-ratio: Safari would leave the window with no height */
   max-width:none;max-height:none;
   background:none;border:none;overflow:visible;
   color:var(--line);
 }
+@supports (height:100dvh){ #info{ --vh:100dvh; } }
 #info::backdrop{ background:rgba(0,0,0,.45); }
 #info-paper,#info-lines{ position:absolute;inset:0; }
 #info-paper{
@@ -210,7 +212,7 @@ canvas#c:active{cursor:grabbing;}
   display:flex;align-items:center;justify-content:center;
 }
 @media (max-width:600px){
-  #info{ width:min(115vw,100vh);width:min(115vw,100dvh);left:50%;right:auto;transform:translateX(-50%); }   /* only the ornaments go off the screen */
+  #info{ --w:min(115vw,var(--vh));left:50%;right:auto;transform:translateX(-50%); }   /* only the ornaments go off the screen */
   #info-text{ font-size:.85rem; }
 }
 
