@@ -106,7 +106,8 @@ body{
   background:var(--ink);
   color:var(--txt);
   font-family:'Cinzel',serif;
-  height:100vh;
+  height:100vh;    /* older browsers */
+  height:100dvh;   /* what is really visible: on phones 100vh also counts the area under the browser bars */
   overflow:hidden;
   display:flex;
   flex-direction:column;
@@ -127,6 +128,7 @@ body{
 canvas#c{
   display:block;width:100%;height:100%;
   cursor:grab;position:relative;z-index:2;
+  touch-action:none;   /* gestures turn the globe, they do not zoom the page */
 }
 canvas#c:active{cursor:grabbing;}
 
@@ -161,7 +163,9 @@ canvas#c:active{cursor:grabbing;}
   --line:#4a3214;
   --link:#7a2e0c;
   position:fixed;inset:0;margin:auto;
-  width:min(860px,94vw,100vh);aspect-ratio:2371/2247;   /* size of info_frame.png */
+  width:min(860px,94vw,100vh);
+  width:min(860px,94vw,100dvh);
+  aspect-ratio:2371/2247;   /* size of info_frame.png */
   max-width:none;max-height:none;
   background:none;border:none;overflow:visible;
   color:var(--line);
@@ -206,7 +210,7 @@ canvas#c:active{cursor:grabbing;}
   display:flex;align-items:center;justify-content:center;
 }
 @media (max-width:600px){
-  #info{ width:min(115vw,100vh);left:50%;right:auto;transform:translateX(-50%); }   /* only the ornaments go off the screen */
+  #info{ width:min(115vw,100vh);width:min(115vw,100dvh);left:50%;right:auto;transform:translateX(-50%); }   /* only the ornaments go off the screen */
   #info-text{ font-size:.85rem; }
 }
 
@@ -229,6 +233,9 @@ canvas#c:active{cursor:grabbing;}
   color:var(--txt);font-family:'Cinzel',serif;
   backdrop-filter:blur(6px);outline:none;
   -webkit-user-select:text;user-select:text;
+}
+@media (pointer:coarse){
+  #search-input{ font-size:16px; }   /* iOS zooms the page in on a field with smaller text */
 }
 #search-input::placeholder{ color:var(--txt);opacity:.6; }
 #search-input:hover,#search-input:focus{ border-color:var(--gold-d); }
