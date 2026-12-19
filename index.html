@@ -1566,10 +1566,39 @@ canvas.addEventListener('wheel', e => {
   doZoom(e.deltaY < 0 ? 1 : -1);
 }, { passive: false });
 // Double click — one level in, from the closest one back to the starting level
+function zoomStep() {
+  doZoom(zoomIdx < ZOOM_LEVELS.length - 1 ? 1 : START_ZOOM - zoomIdx);
+}
 canvas.addEventListener('dblclick', e => {
   e.preventDefault();
-  doZoom(zoomIdx < ZOOM_LEVELS.length - 1 ? 1 : START_ZOOM - zoomIdx);
+  zoomStep();
 });
+// Double tap — the same. Phones do not reliably send dblclick, so the taps are counted here.
+const TAP_MS   = 300;   // longest tap, and longest pause between the two
+const TAP_MOVE = 10;    // px, a finger that moves more is turning the globe
+const TAP_GAP  = 40;    // px, how far apart the two taps may be
+let tapStart = null, lastTap = null;   // { x, y, t }
+canvas.addEventListener('touchstart', e => {
+  const p = e.touches[0];
+  tapStart = e.touches.length === 1 ? { x: p.clientX, y: p.clientY, t: e.timeStamp } : null;
+  if (!tapStart || (lastTap && tapStart.t - lastTap.t > TAP_MS)) lastTap = null;
+}, { passive: true });
+canvas.addEventListener('touchend', e => {
+  const p = e.changedTouches[0], start = tapStart, t = e.timeStamp;
+  tapStart = null;
+  if (!start || t - start.t > TAP_MS || Math.hypot(p.clientX - start.x, p.clientY - start.y) > TAP_MOVE) {
+    lastTap = null;
+    return;
+  }
+  if (lastTap && Math.hypot(p.clientX - lastTap.x, p.clientY - lastTap.y) <= TAP_GAP) {
+    e.preventDefault();   // no dblclick after it, that would zoom twice
+    lastTap = null;
+    zoomStep();
+  } else {
+    lastTap = { x: p.clientX, y: p.clientY, t };
+  }
+}, { passive: false });
+canvas.addEventListener('touchcancel', () => { tapStart = lastTap = null; });
 
 
 // ═══════════════════════════════════════════════════════════════════════
