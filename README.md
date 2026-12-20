@@ -31,15 +31,15 @@ python3 -m http.server 8000
 ## GIMP files
 
 The GIMP canvases of the map are too big for the repository. Download them from the
-[release page](https://github.com/oversensitivebarbarian/7thSea-Charts/releases/tag/gimp-files-v1):
+[release page](https://github.com/oversensitivebarbarian/7thSea-Charts/releases/tag/gimp-files-v2):
 
 | File | Size | Contents |
 |---|---|---|
-| [7th-sea-terra-gimp-canvases.7z.001](https://github.com/oversensitivebarbarian/7thSea-Charts/releases/download/gimp-files-v1/7th-sea-terra-gimp-canvases.7z.001) | 1.99 GB | canvases, part 1 |
-| [7th-sea-terra-gimp-canvases.7z.002](https://github.com/oversensitivebarbarian/7thSea-Charts/releases/download/gimp-files-v1/7th-sea-terra-gimp-canvases.7z.002) | 1.99 GB | canvases, part 2 |
-| [7th-sea-terra-gimp-canvases.7z.003](https://github.com/oversensitivebarbarian/7thSea-Charts/releases/download/gimp-files-v1/7th-sea-terra-gimp-canvases.7z.003) | 0.86 GB | canvases, part 3 |
-| [7th-sea-gimp-brushes.zip](https://github.com/oversensitivebarbarian/7thSea-Charts/releases/download/gimp-files-v1/7th-sea-gimp-brushes.zip) | 25 MB | brushes and font |
-| [7th-sea-terra-gimp-canvases.sha256](https://github.com/oversensitivebarbarian/7thSea-Charts/releases/download/gimp-files-v1/7th-sea-terra-gimp-canvases.sha256) | | checksums |
+| [7th-sea-terra-gimp-canvases.7z.001](https://github.com/oversensitivebarbarian/7thSea-Charts/releases/download/gimp-files-v2/7th-sea-terra-gimp-canvases.7z.001) | 1.99 GB | canvases, part 1 |
+| [7th-sea-terra-gimp-canvases.7z.002](https://github.com/oversensitivebarbarian/7thSea-Charts/releases/download/gimp-files-v2/7th-sea-terra-gimp-canvases.7z.002) | 1.99 GB | canvases, part 2 |
+| [7th-sea-terra-gimp-canvases.7z.003](https://github.com/oversensitivebarbarian/7thSea-Charts/releases/download/gimp-files-v2/7th-sea-terra-gimp-canvases.7z.003) | 0.87 GB | canvases, part 3 |
+| [7th-sea-gimp-brushes.zip](https://github.com/oversensitivebarbarian/7thSea-Charts/releases/download/gimp-files-v2/7th-sea-gimp-brushes.zip) | 25 MB | brushes and font |
+| [7th-sea-terra-gimp-canvases.sha256](https://github.com/oversensitivebarbarian/7thSea-Charts/releases/download/gimp-files-v2/7th-sea-terra-gimp-canvases.sha256) | | checksums |
 
 **Canvases:** `monochrome.xcf` (zoomed view) and `monochrome_far.xcf` (global view), 9.6 GB
 unpacked. Download all three parts into one folder and open the `.001` file with
